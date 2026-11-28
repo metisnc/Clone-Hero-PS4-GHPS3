@@ -10187,6 +10187,8 @@ int main() {
                     else if (le.kind == 1)
                         inputLogf("%9.3f    -> RATEE   note %9.3f %s%s  (frettes tenues=%s)", le.t, le.noteTime,
                                   inputLogMask(le.mask, mb), le.hopo ? " HOPO" : "", inputLogMask(held, hb));
+                    else if (le.kind == 3)
+                        inputLogf("%9.3f    -> coup ignore (HOPO %s deja joue aux frettes)", le.t, inputLogMask(le.mask, mb));
                     else
                         inputLogf("%9.3f    -> COUP DANS LE VIDE (aucune note a jouer avec ces frettes)", le.t);
                 }

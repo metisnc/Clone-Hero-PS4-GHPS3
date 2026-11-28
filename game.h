@@ -60,7 +60,7 @@ struct Game {
     int notesHit = 0;
     int misses = 0;
     // Journal des entrees (input_log.txt) : evenements de jugement, vides par la boucle principale
-    struct LogEv { int kind; double t; double noteTime; int mask; bool hopo; }; // kind 0 touche, 1 ratee, 2 coup dans le vide
+    struct LogEv { int kind; double t; double noteTime; int mask; bool hopo; }; // kind 0 touche, 1 ratee, 2 coup dans le vide, 3 coup ignore (HOPO)
     std::vector<LogEv> logEvents;
     int overstrums = 0;
     int rockMeter = 70;
@@ -79,6 +79,10 @@ struct Game {
     double laneFlameTime[5] = {-10.0, -10.0, -10.0, -10.0, -10.0};
     double lastHitTime = -10.0;
     double lastOverstrumTime = -10.0;
+    // Dernier HOPO valide aux frettes (sans gratter) : un coup de mediator juste apres sur la
+    // meme note est ignore au lieu d'etre compte comme coup dans le vide (comme sur Guitar Hero).
+    double lastHopoAutoHitTime = -10.0;
+    int lastHopoAutoHitMask = 0;
     int lastHitMask = 0;
     double lastUpdateTime = 0.0;
 
@@ -108,6 +112,8 @@ struct Game {
         for (int i = 0; i < 5; i++) laneFlameTime[i] = -10.0;
         lastHitTime = -10.0;
         lastOverstrumTime = -10.0;
+        lastHopoAutoHitTime = -10.0;
+        lastHopoAutoHitMask = 0;
         lastHitMask = 0;
         lastUpdateTime = 0.0;
         difficulty = diff;
@@ -368,6 +374,17 @@ struct Game {
             }
         }
 
+        // Coup de mediator sur un HOPO deja valide aux frettes juste avant : ignore (pas de penalite)
+        if (!isTapEvent && lastHopoAutoHitTime > -5.0) {
+            double since = t - lastHopoAutoHitTime;
+            if (since >= -0.05 && since <= hitWindow + 0.05 &&
+                matchesFrets(lastHopoAutoHitMask, held, 0, false, difficulty)) {
+                lastHopoAutoHitTime = -10.0; // une seule tolerance par HOPO
+                if (logEvents.size() < 512) logEvents.push_back({3, t, -1.0, lastHopoAutoHitMask, true});
+                return;
+            }
+        }
+
         // Authentic Clone Hero / YARG Overstrum Penalty + Guitar Hero Flub Trigger
         if (!isTapEvent) {
             if (logEvents.size() < 512) logEvents.push_back({2, t, -1.0, 0, false});
@@ -436,6 +453,8 @@ struct Game {
                 if (diff <= 0.025 && diff >= -hitWindow) {
                     if (matchesFrets(n.mask, held, 0, false, difficulty)) {
                         registerHit(n, i, now);
+                        lastHopoAutoHitTime = now;
+                        lastHopoAutoHitMask = n.mask;
                     }
                 }
             }

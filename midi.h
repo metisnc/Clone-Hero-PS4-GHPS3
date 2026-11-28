@@ -733,6 +733,8 @@ inline bool loadMidi(const std::string& path, int diffIdx, Chart& out, std::stri
             int d = (attempt == 0) ? clampedDiff : (attempt < 4 ? (3 - (attempt - 1)) : clampedDiff);
             int basePitch = bases[d];
             std::map<uint32_t, std::pair<int, uint32_t>> grouped;
+            // Marqueurs de la difficulte : note+5 = HOPO force, note+6 = strum force (intervalles de ticks)
+            std::vector<std::pair<uint32_t, uint32_t>> forceHopo, forceStrum;
             std::map<int, uint32_t> activePitches;
 
             const uint8_t* p = tracks[gIdx].start;
@@ -763,6 +765,8 @@ inline bool loadMidi(const std::string& path, int diffIdx, Chart& out, std::stri
                     } else if (activePitches.count(pitch)) {
                         uint32_t sTick = activePitches[pitch];
                         activePitches.erase(pitch);
+                        if (!foldAnyPitch && pitch == basePitch + 5) forceHopo.push_back({sTick, curTick});
+                        if (!foldAnyPitch && pitch == basePitch + 6) forceStrum.push_back({sTick, curTick});
                         if (!foldAnyPitch) {
                             if (pitch >= basePitch && pitch <= basePitch + 4) {
                                 grouped[sTick].first |= (1 << (pitch - basePitch));
@@ -779,6 +783,8 @@ inline bool loadMidi(const std::string& path, int diffIdx, Chart& out, std::stri
                     if (activePitches.count(pitch)) {
                         uint32_t sTick = activePitches[pitch];
                         activePitches.erase(pitch);
+                        if (!foldAnyPitch && pitch == basePitch + 5) forceHopo.push_back({sTick, curTick});
+                        if (!foldAnyPitch && pitch == basePitch + 6) forceStrum.push_back({sTick, curTick});
                         if (!foldAnyPitch) {
                             if (pitch >= basePitch && pitch <= basePitch + 4) {
                                 grouped[sTick].first |= (1 << (pitch - basePitch));
@@ -807,9 +813,22 @@ inline bool loadMidi(const std::string& path, int diffIdx, Chart& out, std::stri
                     n.mask = kv.second.first;
                     double susSec = tickToSec(kv.first + kv.second.second) - n.time;
                     n.sustain = (susSec > 0.12) ? susSec : 0.0;
+                    // Regle Guitar Hero / Clone Hero : note simple, differente de la precedente, hors de
+                    // l'accord precedent, a moins de 65/192 de temps (~1/3 de temps). Avant : 1/2 temps,
+                    // ce qui transformait toutes les croches en HOPO.
                     bool single = (n.mask & (n.mask - 1)) == 0;
-                    bool prevSingle = (prevMask & (prevMask - 1)) == 0;
-                    n.isHopo = single && prevSingle && n.mask != prevMask && (kv.first - prevTick <= (uint32_t)(division / 2));
+                    bool prevChord = (prevMask & (prevMask - 1)) != 0;
+                    uint32_t hopoThreshold = (uint32_t)((65LL * std::max(1, (int)division)) / 192);
+                    bool hopo = prevMask != 0 && single && n.mask != prevMask && !(prevChord && (prevMask & n.mask)) &&
+                                (kv.first - prevTick <= hopoThreshold);
+                    auto inRange = [&](const std::vector<std::pair<uint32_t, uint32_t>>& v) {
+                        for (const auto& r : v)
+                            if (kv.first >= r.first && (kv.first < r.second || kv.first == r.first)) return true;
+                        return false;
+                    };
+                    if (inRange(forceStrum)) hopo = false;
+                    else if (inRange(forceHopo)) hopo = true;
+                    n.isHopo = hopo;
                     out.notes.push_back(n);
                     prevTick = kv.first;
                     prevMask = n.mask;
