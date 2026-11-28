@@ -465,6 +465,19 @@ static const TrEntry g_trFr[] = {
     { "Navigate", "Naviguer" },
     { "Change background", "Changer de fond" },
 
+    // ---------------------------------------------------------------- Interface Studio : liste des morceaux
+    { "Sort: %s", "Tri : %s" },
+    { "Play", "Jouer" },
+    { "Letter", "Lettre" },
+    { "Sort", "Trier" },
+    { "Song options", "Options du morceau" },
+    { "Rescan", "Actualiser" },
+    { "Back", "Retour" },
+    { "Easy", "Facile" },
+    { "Medium", "Moyen" },
+    { "Hard", "Difficile" },
+    { "%d notes", "%d notes" },
+
     // ---------------------------------------------------------------- Complements (retours de test)
     // Mots de touches (aussi utilises a l'interieur des crochets, voir lang.h)
     { "LEFT", "GAUCHE" }, { "RIGHT", "DROITE" }, { "UP", "HAUT" }, { "DOWN", "BAS" },

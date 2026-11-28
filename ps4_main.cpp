@@ -9117,6 +9117,21 @@ int main() {
                 }
             }
 
+            // Interface Studio en mode liste (ui_studio.h) ; le mode grille garde l'ancien dessin
+            if (effectiveSongBrowserStyle() == 0) {
+                UiSongListState ls;
+                ls.selectedSong = selectedSong;
+                ls.selectedDiff = selectedDiff;
+                ls.checked = &g_checkedSongIndices;
+                ls.sortName = g_songSortNames[g_songSortMode];
+                ls.sortedAZ = (g_songSortMode == SORT_AZ);
+                ls.bucketCounts = bucketCounts;
+                ls.sidebarFocused = g_alphaSidebarFocused;
+                ls.sidebarCursor = g_alphaSidebarCursor;
+                ls.bannerText = scanBannerText;
+                ls.bannerTimer = &scanBannerTimer;
+                drawStudioSongList(fb, catalog, ls);
+            } else {
             // Live 1080p MP4 Background Video or Custom Theme Gradient Backdrop
             renderMenuBackdrop(fb);
 
@@ -9678,6 +9693,8 @@ int main() {
                 drawSlantedButton(fb, 480, 946, 960, 52, 0.14f, C(6, 42, 28), C(52, 211, 153), 2);
                 drawTextHDCentered(fb, 960, 958, scanBannerText, C(167, 243, 208), false, 920);
             }
+
+            } // fin du mode grille (ancien dessin)
 
             // ================================================================
             // SONG OPTIONS / DELETE SUB-MENU MODAL ([OPTIONS] ON SONG TITLE)
