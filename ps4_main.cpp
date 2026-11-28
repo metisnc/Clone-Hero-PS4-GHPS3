@@ -1179,6 +1179,8 @@ static uint32_t g_themeReceptorGlow  = 0xFF38BDF8u;
 
 static bool g_flubSoundEnabled   = true;
 static int  g_songBrowserStyle   = 1; // 1 = Netflix/Stremio App-Tile Grid, 0 = Original Classic Wheel List
+// Avec une guitare USB branchee, la liste (roue classique) est imposee : elle se parcourt au strum
+static inline int effectiveSongBrowserStyle() { return g_ghConnected.load() ? 0 : g_songBrowserStyle; }
 
 static uint32_t hsvToRgbCol(int hDeg, int sPct, int vPct) {
     float h = (float)(((hDeg % 360) + 360) % 360);
@@ -6710,10 +6712,15 @@ int main() {
                             snprintf(dfBuf, sizeof(dfBuf), "< %s >", diffNames[selectedDiff]);
                             drawTextHDRight(fb, 1334, textY, dfBuf, diffCols[selectedDiff], false, 560);
                         } else if (r == 3) {
-                            drawTextHDRight(fb, 1334, textY,
-                                            (g_songBrowserStyle == 1) ? "< APP-TILE GRID (NETFLIX / STREMIO) >"
-                                                                      : "< CLASSIC WHEEL LIST >",
-                                            (g_songBrowserStyle == 1) ? C(56, 189, 248) : C(253, 224, 71), false, 560);
+                            if (g_ghConnected.load()) {
+                                drawTextHDRight(fb, 1334, textY, "CLASSIC WHEEL LIST (AUTO: USB GUITAR)",
+                                                C(52, 211, 153), false, 560);
+                            } else {
+                                drawTextHDRight(fb, 1334, textY,
+                                                (g_songBrowserStyle == 1) ? "< APP-TILE GRID (NETFLIX / STREMIO) >"
+                                                                          : "< CLASSIC WHEEL LIST >",
+                                                (g_songBrowserStyle == 1) ? C(56, 189, 248) : C(253, 224, 71), false, 560);
+                            }
                         } else if (r == 4) {
                             char mapVal[96];
                             snprintf(mapVal, sizeof(mapVal), "< %s >", controllerPresetNames[controllerPreset]);
@@ -8744,7 +8751,7 @@ int main() {
                             snprintf(scanBannerText, sizeof(scanBannerText), "JUMPED TO: %s (%d SONGS)",
                                      g_alphaBucketFullNames[g_alphaSidebarCursor], bucketCounts[g_alphaSidebarCursor]);
                         }
-                    } else if (g_songBrowserStyle == 1) {
+                    } else if (effectiveSongBrowserStyle() == 1) {
                         // 2D Grid Navigation for Netflix / Stremio / Hulu 4x3 App-Tile Browser
                         const int GRID_COLS = 4;
                         int totalSongs = (int)catalog.size();
@@ -8921,7 +8928,7 @@ int main() {
                               lerpCol(g_themeBgPrimary, C(14, 28, 52), 130), g_themeTrimPrimary, 2);
             char rightHeader[96];
             snprintf(rightHeader, sizeof(rightHeader), "%s   •   %s",
-                     (g_songBrowserStyle == 1) ? "APP TILE GRID" : "CLASSIC WHEEL", BUILD_FULL_STR);
+                     (effectiveSongBrowserStyle() == 1) ? "APP TILE GRID" : "CLASSIC WHEEL", BUILD_FULL_STR);
             drawTextHDCentered(fb, 1620, 25, rightHeader, g_themeTrimPrimary, false, 470);
 
             // ================================================================
@@ -8959,7 +8966,7 @@ int main() {
                 }
             }
 
-            if (g_songBrowserStyle == 1) {
+            if (effectiveSongBrowserStyle() == 1) {
                 // ================================================================
                 // MODE 1: NETFLIX / STREMIO / HULU APP-TILE GRID BROWSER (4x3 TILES)
                 // Compact, high-contrast app tiles showing Album Cover, Artist,
