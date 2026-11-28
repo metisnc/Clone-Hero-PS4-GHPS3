@@ -5611,18 +5611,20 @@ static void drawCalibWizard(uint32_t* fb) {
         drawTextHDCentered(fb, W / 2, my + mh - 56, "[O] CANCEL", yellow, false, mw - 60);
     } else if (g_calibWizard == CALIB_AUDIO_RESULT) {
         if (g_calibValid >= 8) {
-            snprintf(buf, sizeof buf, "MEASURED OFFSET:  %+d ms", g_calibResultMs);
-            drawTextHDCentered(fb, W / 2, my + 140, buf, white, true, mw - 60);
-            const char* q = g_calibSpreadMs <= 15 ? "EXCELLENT - VERY STEADY"
-                          : g_calibSpreadMs <= 30 ? "GOOD"
-                                                  : "UNSTEADY - CONSIDER RETRYING";
-            snprintf(buf, sizeof buf, "CONSISTENCY: +/- %d ms  (%d / %d BEATS USED)  -  %s",
-                     g_calibSpreadMs, g_calibValid, CALIB_MEASURED, q);
-            drawTextHDCentered(fb, W / 2, my + 240, buf, g_calibSpreadMs <= 30 ? green : red, false, mw - 60);
-            snprintf(buf, sizeof buf, "CURRENT SETTING: %+d ms", g_calibMs.load());
-            drawTextHDCentered(fb, W / 2, my + 300, buf, soft, false, mw - 60);
+            // Une seule valeur en ms a l'ecran : celle qui sera appliquee (la regularite est en mots)
+            drawTextHDCentered(fb, W / 2, my + 110, "NEW AUDIO LATENCY OFFSET", soft, false, mw - 60);
+            snprintf(buf, sizeof buf, "%+d ms", std::clamp(g_calibResultMs, -250, 250));
+            drawTextHDCentered(fb, W / 2, my + 150, buf, white, true, mw - 60);
+            snprintf(buf, sizeof buf, "(CURRENTLY %+d ms)", g_calibMs.load());
+            drawTextHDCentered(fb, W / 2, my + 210, buf, soft, false, mw - 60);
+            const char* q = g_calibSpreadMs <= 15 ? "YOUR TIMING: EXCELLENT, VERY STEADY"
+                          : g_calibSpreadMs <= 30 ? "YOUR TIMING: GOOD"
+                                                  : "YOUR TIMING: UNSTEADY - CONSIDER RETRYING";
+            drawTextHDCentered(fb, W / 2, my + 280, q, g_calibSpreadMs <= 30 ? green : red, false, mw - 60);
+            snprintf(buf, sizeof buf, "%d OF %d BEATS USED", g_calibValid, CALIB_MEASURED);
+            drawTextHDCentered(fb, W / 2, my + 320, buf, soft, false, mw - 60);
             if (std::abs(g_calibResultMs) > 250)
-                drawTextHDCentered(fb, W / 2, my + 360, "OUTSIDE THE +/-250 ms RANGE: IT WILL BE CLAMPED. CHECK YOUR TV GAME MODE.",
+                drawTextHDCentered(fb, W / 2, my + 380, "MEASURED BEYOND THE 250 ms LIMIT - CHECK YOUR TV GAME MODE.",
                                    red, false, mw - 60);
             drawTextHDCentered(fb, W / 2, my + mh - 56, "[X] APPLY     [TRIANGLE] RETRY     [O] CANCEL", yellow, false, mw - 60);
         } else {
