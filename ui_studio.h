@@ -774,4 +774,171 @@ static void drawStudioSkipIntro(uint32_t* fb) {
     uiText(fb, kx, y + 28 - uiLineHeight(UIF_BODY) / 2, label, UI_TEXT, UIF_BODY);
 }
 
+// ---------------------------------------------------------------- Boutiques (Enchor.us, Rhythmverse)
+// Onglets en pastilles (L1 / R1, bleu / orange a la guitare)
+static void uiTabs(uint32_t* fb, int x, int y, const char* const* tabs, int n, int active) {
+    const int h = 40;
+    x += uiDrawKey(fb, x, y + h / 2, 'L') + 16;
+    for (int t = 0; t < n; t++) {
+        int tw = uiTextWidth(hdTr(tabs[t]), UIF_BODY_B) + 44;
+        bool act = (t == active);
+        if (act) uiRoundRect(fb, x, y, tw, h, 20, UI_SURF_HI);
+        uiText(fb, x + tw / 2, y + (h - uiLineHeight(UIF_BODY_B)) / 2, tabs[t], act ? UI_TEXT : UI_TEXT3, UIF_BODY_B,
+               UI_ALIGN_CENTER);
+        if (act) uiRoundRect(fb, x + 18, y + h - 4, tw - 36, 3, 1, uiAccent());
+        x += tw + 8;
+    }
+}
+
+struct UiStoreInfo {
+    const char* storeName = "";
+    int activeTab = 0;
+    bool searching = false;        // recherche en cours sur le serveur
+    bool downloading = false;
+    int downloadPct = 0;
+    const char* statusBanner = "";
+    const char* searchQuery = "";
+};
+
+template <typename SongT>
+static void drawStudioStore(uint32_t* fb, const std::vector<SongT>& songs, int cursor, const UiStoreInfo& info,
+                            std::string (*folderOf)(const std::string&)) {
+    uiPageBackground(fb);
+    uiText(fb, UI_MARGIN, 40, info.storeName, UI_TEXT, UIF_HEADING);
+    uiGuitarStatus(fb, W - UI_MARGIN, 52);
+    static const char* const tabs[3] = { "Featured", "Search results", "Installed" };
+    uiTabs(fb, UI_MARGIN, 100, tabs, 3, info.activeTab);
+    if (info.searchQuery && info.searchQuery[0]) {
+        char q[160];
+        snprintf(q, sizeof(q), "\xE2\x80\x9C%s\xE2\x80\x9D", info.searchQuery);
+        uiText(fb, 1196, 106, q, UI_TEXT2, UIF_BODY, UI_ALIGN_RIGHT, 380);
+    }
+
+    const int n = (int)songs.size();
+    const int listX = UI_MARGIN - 24, listW = 1100, listY = 172, rowH = 58, visible = 13;
+    if (n <= 0) {
+        uiText(fb, listX + listW / 2, 440, info.searching ? "Searching..." : "No charts here", UI_TEXT, UIF_HEADING,
+               UI_ALIGN_CENTER);
+        uiText(fb, listX + listW / 2, 500, "Press Square to search, Circle to go back", UI_TEXT2, UIF_SMALL,
+               UI_ALIGN_CENTER);
+    } else {
+        int start = std::clamp(cursor - visible / 2, 0, std::max(0, n - visible));
+        for (int r = 0; r < visible && start + r < n; r++) {
+            int idx = start + r;
+            const SongT& s = songs[idx];
+            int y = listY + r * rowH;
+            bool sel = (idx == cursor);
+            if (sel) {
+                uiRoundRect(fb, listX, y, listW, rowH - 6, 12, UI_SURF_HI);
+                uiRoundRect(fb, listX, y + 13, 5, rowH - 32, 2, uiAccent());
+            }
+            int ty = y + (rowH - 6 - uiLineHeight(UIF_BODY)) / 2;
+            uiText(fb, listX + 28, ty, s.name.c_str(), sel ? UI_TEXT : UI_TEXT2, sel ? UIF_BODY_B : UIF_BODY, UI_ALIGN_LEFT, 520);
+            uiText(fb, listX + 570, ty, s.artist.c_str(), UI_TEXT3, UIF_BODY, UI_ALIGN_LEFT, 300);
+            std::string len = formatBridgeLengthMMSS(s.songLengthMs);
+            uiText(fb, listX + listW - 24, ty, len.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_RIGHT);
+            if (s.installed) {
+                int bx = listX + listW - 210;
+                uiDot(fb, bx, y + (rowH - 6) / 2, 6, UI_OK);
+                uiText(fb, bx + 14, y + (rowH - 6 - uiLineHeight(UIF_SMALL)) / 2, "Installed", UI_OK, UIF_SMALL);
+            }
+        }
+        char pos[32];
+        snprintf(pos, sizeof(pos), "%d / %d", cursor + 1, n);
+        uiText(fb, listX + listW - 24, listY + visible * rowH + 6, pos, UI_TEXT3, UIF_SMALL, UI_ALIGN_RIGHT);
+    }
+
+    // Fiche du morceau selectionne
+    const int cx = 1260, cy = 172, cw = W - UI_MARGIN - cx, ch = 760;
+    uiRoundRect(fb, cx, cy, cw, ch, 20, UI_SURF);
+    if (n > 0) {
+        const SongT& s = songs[std::clamp(cursor, 0, n - 1)];
+        int y = cy + 32;
+        uiText(fb, cx + 32, y, s.name.c_str(), UI_TEXT, UIF_HEADING, UI_ALIGN_LEFT, cw - 64);
+        y += uiLineHeight(UIF_HEADING) + 4;
+        uiText(fb, cx + 32, y, s.artist.c_str(), UI_TEXT2, UIF_BODY, UI_ALIGN_LEFT, cw - 64);
+        y += 70;
+        std::string len = formatBridgeLengthMMSS(s.songLengthMs);
+        const char* labels[5] = { "Album", "Genre", "Year", "Charter", "Length" };
+        const std::string* vals[5] = { &s.album, &s.genre, &s.year, &s.charter, &len };
+        for (int i = 0; i < 5; i++) {
+            uiText(fb, cx + 32, y, labels[i], UI_TEXT3, UIF_SMALL);
+            uiText(fb, cx + 190, y, vals[i]->empty() ? "-" : vals[i]->c_str(), UI_TEXT, UIF_SMALL_B, UI_ALIGN_LEFT, cw - 222);
+            y += 44;
+        }
+        // Difficulte guitare : 6 pastilles
+        uiText(fb, cx + 32, y, "Guitar", UI_TEXT3, UIF_SMALL);
+        int tier = std::clamp(s.diffGuitar, 1, 6);
+        for (int i = 0; i < 6; i++)
+            uiDot(fb, cx + 202 + i * 30, y + uiLineHeight(UIF_SMALL) / 2, 9, i < tier ? uiAccent() : UI_LINE);
+        y += 70;
+
+        // Etat : telechargement en cours, installe ou pret
+        uiRoundRect(fb, cx + 32, y, cw - 64, 1, 0, UI_LINE);
+        y += 30;
+        if (info.downloading) {
+            char buf[64];
+            snprintf(buf, sizeof(buf), "Downloading... %d %%", info.downloadPct);
+            uiText(fb, cx + 32, y, buf, UI_TEXT, UIF_BODY_B);
+            y += 50;
+            uiRoundRect(fb, cx + 32, y, cw - 64, 10, 5, UI_LINE);
+            uiRoundRect(fb, cx + 32, y, std::max(10, (cw - 64) * std::clamp(info.downloadPct, 0, 100) / 100), 10, 5, uiAccent());
+            y += 34;
+        } else if (s.installed) {
+            uiDot(fb, cx + 40, y + uiLineHeight(UIF_BODY_B) / 2, 7, UI_OK);
+            uiText(fb, cx + 58, y, "In your library", UI_OK, UIF_BODY_B);
+            y += 50;
+        } else {
+            uiText(fb, cx + 32, y, "Ready to download", UI_TEXT, UIF_BODY_B);
+            y += 50;
+        }
+        if (info.statusBanner && info.statusBanner[0])
+            uiText(fb, cx + 32, y, info.statusBanner, UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, cw - 64);
+        std::string folder = "/data/GH/" + folderOf(s.artist + " - " + s.name);
+        uiText(fb, cx + 32, cy + ch - 140, folder.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, cw - 64);
+        uiButton(fb, cx + 32, cy + ch - 96, cw - 64, 64, s.installed ? "Installed" : "Download",
+                 !s.installed && !info.downloading);
+    }
+
+    static const UiHint hints[] = { {'X', "Download"}, {'U', "Song"}, {'L', "Tab"}, {'S', "Search"}, {'O', "Back"} };
+    uiHintBar(fb, UI_MARGIN, H - 84, hints, 5);
+}
+
+// Clavier de recherche des boutiques
+static void drawStudioSearchKeyboard(uint32_t* fb, const std::string& input, const char* placeholder,
+                                     int selRow, int selCol) {
+    int x, y;
+    const int w = 1500, h = 640;
+    uiModal(fb, w, h, &x, &y);
+    uiRoundRect(fb, x + 36, y + 32, w - 72, 72, 16, UI_BG1);
+    static int s_blink = 0;
+    s_blink++;
+    if (input.empty()) {
+        uiText(fb, x + 64, y + 68 - uiLineHeight(UIF_BODY) / 2, placeholder, UI_TEXT3, UIF_BODY, UI_ALIGN_LEFT, w - 200);
+    } else {
+        std::string disp = input + ((s_blink % 40 < 20) ? "|" : " ");
+        uiText(fb, x + 64, y + 68 - uiLineHeight(UIF_HEADING) / 2, disp.c_str(), UI_TEXT, UIF_HEADING, UI_ALIGN_LEFT, w - 200);
+    }
+    // 4 rangees de 10 touches
+    const int kx0 = x + 36, ky0 = y + 128, kw = 132, kh = 68, gap = 12;
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 10; c++) {
+            int kx = kx0 + c * (kw + gap), ky = ky0 + r * (kh + gap);
+            bool sel = (selRow == r && selCol == c);
+            uiRoundRect(fb, kx, ky, kw, kh, 12, sel ? uiAccent() : UI_SURF_HI);
+            uiText(fb, kx + kw / 2, ky + (kh - uiLineHeight(UIF_BODY_B)) / 2, g_vkKeyGrid[r][c], sel ? UI_BG0 : UI_TEXT,
+                   UIF_BODY_B, UI_ALIGN_CENTER);
+        }
+    // Rangee d'actions (memes positions que la grille de saisie)
+    static const char* const acts[4] = { "Space", "Delete", "Clear", "Search" };
+    const int aw[4] = { 330, 330, 280, 452 };
+    int ax = kx0, ay = ky0 + 4 * (kh + gap) + 4;
+    for (int i = 0; i < 4; i++) {
+        uiButton(fb, ax, ay, aw[i], kh, acts[i], selRow == 4 && selCol == i);
+        ax += aw[i] + gap;
+    }
+    static const UiHint hints[] = { {'X', "Type"}, {'S', "Delete"}, {'T', "Space"}, {'O', "Close"}, {'P', "Search"} };
+    uiHintBar(fb, x + 36, y + h - 64, hints, 5);
+}
+
 #endif // UI_STUDIO_H

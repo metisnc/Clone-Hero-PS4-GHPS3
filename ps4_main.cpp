@@ -7223,305 +7223,19 @@ int main() {
             numStoreSongs = (int)storeSongsSnap.size();
             if (g_bridgeCursor >= numStoreSongs) g_bridgeCursor = std::max(0, numStoreSongs - 1);
 
-            // Live 1080p MP4 Background Video or Custom Theme Gradient Backdrop
-            renderMenuBackdrop(fb);
-
-            // ================================================================
-            // LEFT COLUMN: CLEAN HEADERLESS SONG LIST (x = 45..1195, y = 26..906)
-            // ================================================================
-            const int wheelX = 45;
-            const int wheelW = 1150;
-
-            if (numStoreSongs <= 0) {
-                drawLiquidGlassModal(fb, wheelX + 20, 360, wheelW - 40, 190, g_themeTrimPrimary, g_themeTrimSecondary);
-                drawTextHDCentered(fb, wheelX + wheelW / 2, 405,
-                                   g_bridgeIsSearching.load() ? "SEARCHING ENCHOR.US DATABASE..." : "NO CHARTS IN THIS VIEW",
-                                   g_bridgeIsSearching.load() ? C(253, 224, 71) : C(248, 113, 113), true, wheelW - 100);
-                drawTextHDCentered(fb, wheelX + wheelW / 2, 472,
-                                   "Press [SQUARE] to search Enchor.us or [O] to return to Featured Home",
-                                   C(226, 232, 240), false, wheelW - 100);
-            } else {
-                const int visibleRows = 16;
-                int startIdx = g_bridgeCursor - 7;
-                if (startIdx + visibleRows > numStoreSongs) startIdx = numStoreSongs - visibleRows;
-                if (startIdx < 0) startIdx = 0;
-
-                int wheelY = 26;
-
-                for (int r = 0; r < visibleRows && (startIdx + r) < numStoreSongs; r++) {
-                    int idx = startIdx + r;
-                    const BridgeSongItem& item = storeSongsSnap[idx];
-                    bool isSel = (idx == g_bridgeCursor);
-                    int rowH = 51;
-                    bool isInstalled = item.installed;
-
-                    const char* statusTag = isInstalled ? "INSTALLED" : "[X] GET";
-                    std::string lenStr = formatBridgeLengthMMSS(item.songLengthMs);
-
-                    if (isSel) {
-                        drawSlantedButton(fb, wheelX, wheelY, wheelW, rowH, 0.12f,
-                                          C(250, 250, 252), g_themeTrimPrimary, 3);
-                        drawLiquidGlassBox(fb, wheelX + 8, wheelY + 8, 10, rowH - 16, 5,
-                                           isInstalled ? C(16, 185, 129) : g_themeTrimPrimary,
-                                           C(255, 255, 255), 235, 1);
-                        vlineAlpha(fb, wheelX + 390, wheelY + 10, wheelY + rowH - 10, 2, C(148, 163, 184), 160);
-                        vlineAlpha(fb, wheelX + wheelW - 225, wheelY + 10, wheelY + rowH - 10, 1, C(148, 163, 184), 160);
-
-                        drawTextHD(fb, wheelX + 28, wheelY + 12, item.artist.c_str(), C(12, 18, 28), false, 350);
-                        drawTextHD(fb, wheelX + 404, wheelY + 12, item.name.c_str(), C(12, 18, 28), false, 505);
-
-                        drawTextHDRight(fb, wheelX + wheelW - 100, wheelY + 12, statusTag,
-                                        isInstalled ? C(5, 150, 105) : C(180, 83, 9), false, 118);
-                        drawTextHDRight(fb, wheelX + wheelW - 16, wheelY + 12, lenStr.c_str(), C(30, 41, 59), false, 74);
-                    } else {
-                        drawSlantedButton(fb, wheelX, wheelY, wheelW, rowH, 0.12f,
-                                          lerpCol(g_themeBgSecondary, C(12, 24, 42), 130),
-                                          isInstalled ? C(52, 211, 153) : g_themeTrimSecondary, 2);
-                        vlineAlpha(fb, wheelX + 390, wheelY + 12, wheelY + rowH - 12, 1, C(148, 163, 184), 70);
-                        vlineAlpha(fb, wheelX + wheelW - 225, wheelY + 12, wheelY + rowH - 12, 1, C(148, 163, 184), 70);
-
-                        drawTextHD(fb, wheelX + 26, wheelY + 12, item.artist.c_str(),
-                                   isInstalled ? C(167, 243, 208) : C(241, 245, 249), false, 350);
-                        drawTextHD(fb, wheelX + 404, wheelY + 12, item.name.c_str(),
-                                   C(203, 213, 225), false, 505);
-
-                        drawTextHDRight(fb, wheelX + wheelW - 100, wheelY + 12, statusTag,
-                                        isInstalled ? C(52, 211, 153) : g_themeTrimPrimary, false, 118);
-                        drawTextHDRight(fb, wheelX + wheelW - 16, wheelY + 12, lenStr.c_str(), C(186, 200, 218), false, 74);
-                    }
-                    wheelY += rowH + 4;
-                }
-            }
-
-            // ================================================================
-            // RIGHT COLUMN: SELECTED SONG SHOWCASE & DOWNLOAD STATUS (x = 1225..1875, y = 26..906)
-            // (No blank/placeholder album art in store — album art is viewed in Song Browser after download!)
-            // ================================================================
-            if (numStoreSongs > 0) {
-                const BridgeSongItem& sel = storeSongsSnap[g_bridgeCursor];
-                std::string safeFolder = sanitizeBridgeFolderName(sel.artist + " - " + sel.name);
-                std::string targetFolder = "/data/GH/" + safeFolder;
-                bool isInstalled = sel.installed;
-
-                // 1. Expanded Liquid Glass Song Title & Artist Hero Card (x = 1225..1875, y = 26..176)
-                drawLiquidGlassBox(fb, 1225, 26, 650, 150, 18,
-                                   lerpCol(g_themeBgSecondary, C(12, 20, 36), 130), g_themeTrimPrimary, 170, 2);
-                drawTextHDCentered(fb, 1550, 44, "SELECTED TRACK DETAILS", C(148, 163, 184), false, 610);
-                drawTextHDCentered(fb, 1550, 82, sel.name.c_str(), C(255, 255, 255), true, 610);
-                drawTextHDCentered(fb, 1550, 130, sel.artist.c_str(), g_themeTrimPrimary, false, 610);
-
-                // 2. Expanded Two-Column Liquid Glass Metadata Bento Card (x = 1225..1875, y = 192..472)
-                drawLiquidGlassBox(fb, 1225, 192, 650, 280, 18,
-                                   lerpCol(g_themeBgSecondary, C(10, 18, 32), 130), g_themeTrimSecondary, 160, 2);
-                vlineAlpha(fb, 1550, 214, 450, 1, C(148, 163, 184), 95);
-
-                drawTextHD(fb, 1246, 222, "Album:", C(148, 163, 184), false);
-                drawTextHD(fb, 1340, 222, sel.album.c_str(), C(255, 255, 255), false, 196);
-
-                drawTextHD(fb, 1246, 298, "Genre:", C(148, 163, 184), false);
-                drawTextHD(fb, 1340, 298, sel.genre.c_str(), C(226, 232, 240), false, 196);
-
-                drawTextHD(fb, 1246, 374, "Year:", C(148, 163, 184), false);
-                drawTextHD(fb, 1340, 374, sel.year.c_str(), C(226, 232, 240), false, 196);
-
-                drawTextHD(fb, 1568, 222, "Charter:", C(148, 163, 184), false);
-                drawTextHD(fb, 1682, 222, sel.charter.c_str(), C(255, 255, 255), false, 178);
-
-                drawTextHD(fb, 1568, 298, "Length:", C(148, 163, 184), false);
-                std::string selLenStr = formatBridgeLengthMMSS(sel.songLengthMs);
-                drawTextHD(fb, 1682, 298, selLenStr.c_str(), C(226, 232, 240), false, 178);
-
-                drawTextHD(fb, 1568, 374, "Guitar:", C(148, 163, 184), false);
-                char tierStr[48];
-                snprintf(tierStr, sizeof(tierStr), "Tier %d / 6", std::clamp(sel.diffGuitar, 1, 6));
-                drawTextHD(fb, 1682, 374, tierStr, g_themeTrimSecondary, false, 178);
-
-                // 3. Expanded Full-Width Liquid Glass Download Progress & Status Card (x = 1225..1875, y = 488..792)
-                drawLiquidGlassBox(fb, 1225, 488, 650, 304, 18,
-                                   lerpCol(g_themeBgSecondary, C(10, 18, 32), 130),
-                                   isInstalled ? C(52, 211, 153) : g_themeTrimPrimary, 165, 2);
-
-                if (g_bridgeIsDownloading.load()) {
-                    int pct = g_bridgeDownloadProgress.load();
-                    char dlHead[128];
-                    snprintf(dlHead, sizeof(dlHead), "DOWNLOADING & UNPACKING SNG: %d%%", pct);
-                    drawTextHD(fb, 1248, 520, dlHead, C(253, 224, 71), false, 604);
-
-                    drawLiquidGlassBox(fb, 1248, 578, 604, 34, 14, C(6, 12, 22), g_themeTrimPrimary, 200, 1);
-                    int fillW = (pct * 596) / 100;
-                    if (fillW > 0) {
-                        drawLiquidGlassBox(fb, 1252, 582, std::max(12, fillW), 26, 10, C(16, 185, 129), C(167, 243, 208), 240, 1);
-                    }
-
-                    drawTextHD(fb, 1248, 642, statusBannerSnap, C(226, 232, 240), false, 604);
-                    drawTextHD(fb, 1248, 704, "Album artwork & chart assets unpack to Song Browser.", C(148, 163, 184), false, 604);
-                } else {
-                    const char* topStateTxt = isInstalled
-                        ? "STATUS: INSTALLED IN /DATA/GH (READY TO PLAY)"
-                        : "STATUS: READY TO DOWNLOAD ([X] INSTALL TO /DATA/GH)";
-                    drawTextHD(fb, 1248, 520, topStateTxt,
-                               isInstalled ? C(52, 211, 153) : C(253, 224, 71), false, 604);
-                    drawTextHD(fb, 1248, 584, targetFolder.c_str(), C(186, 200, 218), false, 604);
-                    drawTextHD(fb, 1248, 648, statusBannerSnap, C(226, 232, 240), false, 604);
-                    drawTextHD(fb, 1248, 712,
-                               isInstalled
-                                   ? "View full album artwork in the Song Browser."
-                                   : "Download song to view album artwork in Song Browser.",
-                               C(148, 163, 184), false, 604);
-                }
-
-                // 5. 4 Liquid Glass Store Action Capsules (x = 1225..1875, y = 808..906)
-                drawLiquidGlassBox(fb, 1225, 808, 650, 98, 16,
-                                   lerpCol(g_themeBgSecondary, C(10, 18, 32), 130), g_themeTrimSecondary, 155, 2);
-                const char* actTitles[4] = {
-                    isInstalled ? "INSTALLED" : "[X] DOWNLOAD",
-                    "[SQUARE]",
-                    "[L2 / R2]",
-                    "[O] / [TRI]"
-                };
-                const char* actSubs[4] = {
-                    isInstalled ? "IN LIBRARY" : "GET CHART",
-                    "SEARCH BAR",
-                    "FAST SCROLL",
-                    "HOME / CLEAR"
-                };
-                const uint32_t actCols[4] = {
-                    isInstalled ? C(52, 211, 153) : C(253, 224, 71),
-                    g_themeTrimPrimary,
-                    C(52, 211, 153),
-                    C(248, 113, 113)
-                };
-                for (int c = 0; c < 4; c++) {
-                    int cellX = 1239 + c * 156;
-                    bool isPrimary = (c == 0 && !isInstalled);
-                    drawSlantedButton(fb, cellX, 821, 144, 72, 0.12f,
-                                      isPrimary ? C(250, 250, 252) : lerpCol(g_themeBgSecondary, C(12, 24, 42), 135),
-                                      actCols[c], isPrimary ? 3 : 2);
-                    drawTextHDCentered(fb, cellX + 72, 828, actTitles[c],
-                                       isPrimary ? C(14, 18, 28) : actCols[c], false, 130);
-                    drawTextHDCentered(fb, cellX + 72, 858, actSubs[c],
-                                       isPrimary ? C(30, 41, 59) : C(226, 232, 240), false, 130);
-                }
-            }
-
-            // Bottom Floating Translucent Liquid Glass Navigation Dock
-            drawLiquidGlassBox(fb, 24, H - 62, W - 48, 52, 16,
-                               lerpCol(g_themeBgSecondary, C(8, 16, 28), 125), g_themeTrimPrimary, 155, 2);
-
-            int footY = H - 36;
-            // Action 1: Cross -> Download
-            drawPSButtonIcon(fb, 45.0f, (float)footY, 13.0f, 'X');
-            drawTextHD(fb, 68, footY - 12, "DOWNLOAD", C(255, 255, 255), false);
-
-            // Action 2: Square -> Search Keyboard
-            drawPSButtonIcon(fb, 240.0f, (float)footY, 13.0f, 'S');
-            drawTextHD(fb, 262, footY - 12, "SEARCH KEYBOARD", g_themeTrimPrimary, false);
-
-            // Action 3: L1/R1 -> Switch Tab
-            drawTextHD(fb, 520, footY - 12, "[L1 / R1] SWITCH TAB", C(226, 232, 240), false);
-
-            // Action 4: L2/R2 -> Fast Scroll
-            drawTextHD(fb, 840, footY - 12, "[L2 / R2] FAST SCROLL", C(167, 243, 208), false);
-
-            // Action 5: Touchpad -> Song List
-            drawTextHD(fb, 1220, footY - 12, "[TOUCHPAD] TRACKLIST", C(203, 213, 225), false);
-
-            // Action 6: Circle -> Clear Search or Main Menu
-            drawPSButtonIcon(fb, 1560.0f, (float)footY, 13.0f, 'O');
-            bool isSearchingOrTab = (g_bridgeActiveTab != BRIDGE_CAT_FEATURED || !g_bridgeSearchInput.empty() || !g_bridgeLiveSearchResults.empty());
-            drawTextHD(fb, 1582, footY - 12, isSearchingOrTab ? "CLEAR & STORE HOME" : "MAIN MENU", C(248, 113, 113), false);
-
-            // --------------------------------------------------------
-            // SLEEK DARK-GLASS ON-SCREEN SEARCH KEYBOARD (NO "PLAYSTATION KEYBOARD" HEADER)
-            // --------------------------------------------------------
-            if (g_bridgeKeyboardOpen) {
-                rectAlpha(fb, 0, 0, W, H, C(4, 9, 20), 210);
-
-                const int kbModalX = 210;
-                const int kbModalY = 360;
-                const int kbModalW = 1500;
-                const int kbModalH = 590;
-
-                // Outer PS4 dark-glass frame matching app theme
-                borderRect(fb, kbModalX, kbModalY, kbModalW, kbModalH, 3,
-                           lerpCol(g_themeBgSecondary, C(10, 18, 34), 120), g_themeTrimPrimary);
-                hline(fb, kbModalX + 4, kbModalX + kbModalW - 4, kbModalY + 4, 2, g_themeTrimSecondary);
-
-                // Search Input Field Box at top of keyboard modal (no redundant header label)
-                borderRect(fb, kbModalX + 36, kbModalY + 26, kbModalW - 72, 68, 2,
-                           C(6, 12, 24), g_themeTrimPrimary);
-                static int s_kbBlink = 0;
-                s_kbBlink++;
-                std::string dispInput = g_bridgeSearchInput.empty()
-                    ? std::string("Type song, artist, or charter to search Enchor.us...")
-                    : (g_bridgeSearchInput + ((s_kbBlink % 40 < 20) ? "|" : ""));
-                uint32_t inputTxtCol = g_bridgeSearchInput.empty() ? C(100, 116, 139) : C(255, 255, 255);
-                drawTextHD(fb, kbModalX + 58, kbModalY + 44, dispInput.c_str(), inputTxtCol, true, kbModalW - 340);
-
-                char matchBadge[64];
-                snprintf(matchBadge, sizeof(matchBadge), "[R2] SEARCH");
-                drawTextHDRight(fb, kbModalX + kbModalW - 56, kbModalY + 46, matchBadge, C(52, 211, 153), false);
-
-                // 4x10 Key Grid (10 keys per row)
-                const int kbStartX = kbModalX + 36;
-                const int kbStartY = kbModalY + 114;
-                const int keyW = 132;
-                const int keyH = 72;
-                const int gapX = 12;
-                const int gapY = 12;
-
-                for (int r = 0; r < 4; r++) {
-                    for (int c = 0; c < 10; c++) {
-                        int kx = kbStartX + c * (keyW + gapX);
-                        int ky = kbStartY + r * (keyH + gapY);
-                        bool isSel = (g_vkRow == r && g_vkCol == c);
-
-                        if (isSel) {
-                            borderRect(fb, kx, ky, keyW, keyH, 3, C(250, 250, 252), g_themeTrimPrimary);
-                            rect(fb, kx + 4, ky + keyH - 8, keyW - 8, 4, g_themeTrimPrimary);
-                        } else {
-                            borderRect(fb, kx, ky, keyW, keyH, 2, C(15, 25, 44), C(45, 68, 102));
-                        }
-
-                        uint32_t txtCol = isSel ? C(14, 18, 28) : C(236, 242, 250);
-                        drawTextHDCentered(fb, kx + keyW / 2, ky + 21, g_vkKeyGrid[r][c], txtCol, isSel);
-                    }
-                }
-
-                // Bottom Action Row (4 buttons: SPACE, BACKSPACE, CLEAR & HOME, SEARCH ENCHOR.US)
-                int actY = kbStartY + 4 * (keyH + gapY) + 4;
-                int actWidths[4] = { 330, 330, 280, 452 };
-                int curX = kbStartX;
-                for (int i = 0; i < 4; i++) {
-                    int bw = actWidths[i];
-                    bool isSel = (g_vkRow == 4 && g_vkCol == i);
-                    uint32_t fillCol = isSel ? C(250, 250, 252)
-                                             : (i == 3 ? C(10, 52, 36) : C(15, 25, 44));
-                    uint32_t brdCol  = isSel ? g_themeTrimPrimary
-                                             : (i == 3 ? C(52, 211, 153) : C(56, 82, 122));
-                    borderRect(fb, curX, actY, bw, keyH, isSel ? 3 : 2, fillCol, brdCol);
-
-                    uint32_t txtCol = isSel ? C(14, 18, 28)
-                                            : (i == 3 ? C(110, 231, 183) : C(226, 232, 240));
-                    drawTextHDCentered(fb, curX + bw / 2, actY + 21, g_vkBottomLabels[i], txtCol, false, bw - 20);
-                    curX += bw + gapX;
-                }
-
-                // Bottom Shortcut Legend Strip inside Keyboard Modal (non-overlapping layout)
-                int legY = kbModalY + kbModalH - 42;
-                drawPSButtonIcon(fb, (float)(kbModalX + 48), (float)(legY + 13), 12.0f, 'X');
-                drawTextHD(fb, kbModalX + 68, legY, "SELECT", C(255, 255, 255), false);
-
-                drawPSButtonIcon(fb, (float)(kbModalX + 240), (float)(legY + 13), 12.0f, 'S');
-                drawTextHD(fb, kbModalX + 260, legY, "DELETE", g_themeTrimPrimary, false);
-
-                drawPSButtonIcon(fb, (float)(kbModalX + 440), (float)(legY + 13), 12.0f, 'T');
-                drawTextHD(fb, kbModalX + 460, legY, "SPACE", g_themeTrimSecondary, false);
-
-                drawPSButtonIcon(fb, (float)(kbModalX + 630), (float)(legY + 13), 12.0f, 'O');
-                drawTextHD(fb, kbModalX + 650, legY, "CLEAR / CLOSE", C(248, 113, 113), false);
-
-                drawTextHDRight(fb, kbModalX + kbModalW - 44, legY, "[R2 / OPTIONS] SEARCH", C(52, 211, 153), false);
+            // Interface Studio (ui_studio.h)
+            {
+                UiStoreInfo si;
+                si.storeName = "Enchor.us store";
+                si.activeTab = g_bridgeActiveTab;
+                si.searching = g_bridgeIsSearching.load();
+                si.downloading = g_bridgeIsDownloading.load();
+                si.downloadPct = g_bridgeDownloadProgress.load();
+                si.statusBanner = statusBannerSnap;
+                si.searchQuery = g_bridgeSearchInput.c_str();
+                drawStudioStore(fb, storeSongsSnap, g_bridgeCursor, si, sanitizeBridgeFolderName);
+                if (g_bridgeKeyboardOpen)
+                    drawStudioSearchKeyboard(fb, g_bridgeSearchInput, "Song, artist or charter...", g_vkRow, g_vkCol);
             }
 
             flip();
@@ -7685,277 +7399,19 @@ int main() {
             numRvSongs = (int)rvSongsSnap.size();
             if (g_rvCursor >= numRvSongs) g_rvCursor = std::max(0, numRvSongs - 1);
 
-            renderMenuBackdrop(fb);
-
-            // ================================================================
-            // LEFT COLUMN: CLEAN HEADERLESS RHYTHMVERSE SONG LIST (x = 45..1195, y = 26..906)
-            // ================================================================
-            const int wheelX = 45;
-            const int wheelW = 1150;
-
-            if (numRvSongs <= 0) {
-                drawLiquidGlassModal(fb, wheelX + 20, 360, wheelW - 40, 190, g_themeTrimPrimary, g_themeTrimSecondary);
-                drawTextHDCentered(fb, wheelX + wheelW / 2, 405,
-                                   g_rvIsSearching.load() ? "SEARCHING RHYTHMVERSE DATABASE..." : "NO CHARTS IN THIS VIEW",
-                                   g_rvIsSearching.load() ? C(253, 224, 71) : C(248, 113, 113), true, wheelW - 100);
-                drawTextHDCentered(fb, wheelX + wheelW / 2, 472,
-                                   "Press [SQUARE] to search Rhythmverse or [O] to return to Featured Home",
-                                   C(226, 232, 240), false, wheelW - 100);
-            } else {
-                const int visibleRows = 16;
-                int startIdx = g_rvCursor - 7;
-                if (startIdx + visibleRows > numRvSongs) startIdx = numRvSongs - visibleRows;
-                if (startIdx < 0) startIdx = 0;
-
-                int wheelY = 26;
-                for (int r = 0; r < visibleRows && (startIdx + r) < numRvSongs; r++) {
-                    int idx = startIdx + r;
-                    const RhythmverseSongItem& item = rvSongsSnap[idx];
-                    bool isSel = (idx == g_rvCursor);
-                    int rowH = 51;
-                    bool isInstalled = item.installed;
-
-                    const char* statusTag = isInstalled ? "INSTALLED" : "[X] GET";
-                    std::string lenStr = formatBridgeLengthMMSS(item.songLengthMs);
-
-                    if (isSel) {
-                        drawSlantedButton(fb, wheelX, wheelY, wheelW, rowH, 0.12f,
-                                          C(250, 250, 252), g_themeTrimPrimary, 3);
-                        drawLiquidGlassBox(fb, wheelX + 8, wheelY + 8, 10, rowH - 16, 5,
-                                           isInstalled ? C(16, 185, 129) : g_themeTrimPrimary,
-                                           C(255, 255, 255), 235, 1);
-                        vlineAlpha(fb, wheelX + 390, wheelY + 10, wheelY + rowH - 10, 2, C(148, 163, 184), 160);
-                        vlineAlpha(fb, wheelX + wheelW - 225, wheelY + 10, wheelY + rowH - 10, 1, C(148, 163, 184), 160);
-
-                        drawTextHD(fb, wheelX + 28, wheelY + 12, item.artist.c_str(), C(12, 18, 28), false, 350);
-                        drawTextHD(fb, wheelX + 404, wheelY + 12, item.name.c_str(), C(12, 18, 28), false, 505);
-
-                        drawTextHDRight(fb, wheelX + wheelW - 100, wheelY + 12, statusTag,
-                                        isInstalled ? C(5, 150, 105) : C(180, 83, 9), false, 118);
-                        drawTextHDRight(fb, wheelX + wheelW - 16, wheelY + 12, lenStr.c_str(), C(30, 41, 59), false, 74);
-                    } else {
-                        drawSlantedButton(fb, wheelX, wheelY, wheelW, rowH, 0.12f,
-                                          lerpCol(g_themeBgSecondary, C(12, 24, 42), 130),
-                                          isInstalled ? C(52, 211, 153) : g_themeTrimSecondary, 2);
-                        vlineAlpha(fb, wheelX + 390, wheelY + 12, wheelY + rowH - 12, 1, C(148, 163, 184), 70);
-                        vlineAlpha(fb, wheelX + wheelW - 225, wheelY + 12, wheelY + rowH - 12, 1, C(148, 163, 184), 70);
-
-                        drawTextHD(fb, wheelX + 26, wheelY + 12, item.artist.c_str(),
-                                   isInstalled ? C(167, 243, 208) : C(241, 245, 249), false, 350);
-                        drawTextHD(fb, wheelX + 404, wheelY + 12, item.name.c_str(),
-                                   C(203, 213, 225), false, 505);
-
-                        drawTextHDRight(fb, wheelX + wheelW - 100, wheelY + 12, statusTag,
-                                        isInstalled ? C(52, 211, 153) : g_themeTrimPrimary, false, 118);
-                        drawTextHDRight(fb, wheelX + wheelW - 16, wheelY + 12, lenStr.c_str(), C(186, 200, 218), false, 74);
-                    }
-                    wheelY += rowH + 4;
-                }
-            }
-
-            // ================================================================
-            // RIGHT COLUMN: SELECTED SONG SHOWCASE & DOWNLOAD STATUS (x = 1225..1875, y = 26..906)
-            // (No blank/placeholder album art in store — album art is viewed in Song Browser after download!)
-            // ================================================================
-            if (numRvSongs > 0) {
-                const RhythmverseSongItem& sel = rvSongsSnap[g_rvCursor];
-                std::string safeFolder = sanitizeFolderChars(sel.artist + " - " + sel.name);
-                std::string targetFolder = "/data/GH/" + safeFolder;
-                bool isInstalled = sel.installed;
-
-                // 1. Expanded Liquid Glass Song Title & Artist Hero Card (x = 1225..1875, y = 26..176)
-                drawLiquidGlassBox(fb, 1225, 26, 650, 150, 18,
-                                   lerpCol(g_themeBgSecondary, C(12, 20, 36), 130), g_themeTrimPrimary, 170, 2);
-                drawTextHDCentered(fb, 1550, 44, "SELECTED TRACK DETAILS", C(148, 163, 184), false, 610);
-                drawTextHDCentered(fb, 1550, 82, sel.name.c_str(), C(255, 255, 255), true, 610);
-                drawTextHDCentered(fb, 1550, 130, sel.artist.c_str(), g_themeTrimPrimary, false, 610);
-
-                // 2. Expanded Two-Column Liquid Glass Metadata Bento Card (x = 1225..1875, y = 192..472)
-                drawLiquidGlassBox(fb, 1225, 192, 650, 280, 18,
-                                   lerpCol(g_themeBgSecondary, C(10, 18, 32), 130), g_themeTrimSecondary, 160, 2);
-                vlineAlpha(fb, 1550, 214, 450, 1, C(148, 163, 184), 95);
-
-                drawTextHD(fb, 1246, 222, "Album:", C(148, 163, 184), false);
-                drawTextHD(fb, 1340, 222, sel.album.c_str(), C(255, 255, 255), false, 196);
-
-                drawTextHD(fb, 1246, 298, "Genre:", C(148, 163, 184), false);
-                drawTextHD(fb, 1340, 298, sel.genre.c_str(), C(226, 232, 240), false, 196);
-
-                drawTextHD(fb, 1246, 374, "Year:", C(148, 163, 184), false);
-                drawTextHD(fb, 1340, 374, sel.year.c_str(), C(226, 232, 240), false, 196);
-
-                drawTextHD(fb, 1568, 222, "Charter:", C(148, 163, 184), false);
-                drawTextHD(fb, 1682, 222, sel.charter.c_str(), C(255, 255, 255), false, 178);
-
-                drawTextHD(fb, 1568, 298, "Length:", C(148, 163, 184), false);
-                std::string selLenStr = formatBridgeLengthMMSS(sel.songLengthMs);
-                drawTextHD(fb, 1682, 298, selLenStr.c_str(), C(226, 232, 240), false, 178);
-
-                drawTextHD(fb, 1568, 374, "Guitar:", C(148, 163, 184), false);
-                char tierStr[48];
-                snprintf(tierStr, sizeof(tierStr), "Tier %d / 6", std::clamp(sel.diffGuitar, 1, 6));
-                drawTextHD(fb, 1682, 374, tierStr, g_themeTrimSecondary, false, 178);
-
-                // 3. Expanded Full-Width Liquid Glass Download Progress & Status Card (x = 1225..1875, y = 488..792)
-                drawLiquidGlassBox(fb, 1225, 488, 650, 304, 18,
-                                   lerpCol(g_themeBgSecondary, C(10, 18, 32), 130),
-                                   isInstalled ? C(52, 211, 153) : g_themeTrimPrimary, 165, 2);
-
-                if (g_rvIsDownloading.load()) {
-                    int pct = g_rvDownloadProgress.load();
-                    char dlHead[128];
-                    snprintf(dlHead, sizeof(dlHead), "DOWNLOADING RHYTHMVERSE CHART: %d%%", pct);
-                    drawTextHD(fb, 1248, 520, dlHead, C(253, 224, 71), false, 604);
-
-                    drawLiquidGlassBox(fb, 1248, 578, 604, 34, 14, C(6, 12, 22), g_themeTrimPrimary, 200, 1);
-                    int fillW = (pct * 596) / 100;
-                    if (fillW > 0) {
-                        drawLiquidGlassBox(fb, 1252, 582, std::max(12, fillW), 26, 10, C(16, 185, 129), C(167, 243, 208), 240, 1);
-                    }
-
-                    drawTextHD(fb, 1248, 642, rvStatusBannerSnap, C(226, 232, 240), false, 604);
-                    drawTextHD(fb, 1248, 704, "Album artwork & chart assets unpack to Song Browser.", C(148, 163, 184), false, 604);
-                } else {
-                    const char* topStateTxt = isInstalled
-                        ? "STATUS: INSTALLED IN /DATA/GH (READY TO PLAY)"
-                        : "STATUS: READY TO DOWNLOAD ([X] INSTALL TO /DATA/GH)";
-                    drawTextHD(fb, 1248, 520, topStateTxt,
-                               isInstalled ? C(52, 211, 153) : C(253, 224, 71), false, 604);
-                    drawTextHD(fb, 1248, 584, targetFolder.c_str(), C(186, 200, 218), false, 604);
-                    drawTextHD(fb, 1248, 648, rvStatusBannerSnap, C(226, 232, 240), false, 604);
-                    drawTextHD(fb, 1248, 712,
-                               isInstalled
-                                   ? "View full album artwork in the Song Browser."
-                                   : "Download song to view album artwork in Song Browser.",
-                               C(148, 163, 184), false, 604);
-                }
-
-                drawLiquidGlassBox(fb, 1225, 808, 650, 98, 16,
-                                   lerpCol(g_themeBgSecondary, C(10, 18, 32), 130), g_themeTrimSecondary, 155, 2);
-                const char* actTitles[4] = {
-                    isInstalled ? "INSTALLED" : "[X] DOWNLOAD",
-                    "[SQUARE]",
-                    "[L2 / R2]",
-                    "[O] / [TRI]"
-                };
-                const char* actSubs[4] = {
-                    isInstalled ? "IN LIBRARY" : "GET CHART",
-                    "SEARCH BAR",
-                    "FAST SCROLL",
-                    "HOME / CLEAR"
-                };
-                const uint32_t actCols[4] = {
-                    isInstalled ? C(52, 211, 153) : C(253, 224, 71),
-                    g_themeTrimPrimary,
-                    C(52, 211, 153),
-                    C(248, 113, 113)
-                };
-                for (int c = 0; c < 4; c++) {
-                    int cellX = 1239 + c * 156;
-                    bool isPrimary = (c == 0 && !isInstalled);
-                    drawSlantedButton(fb, cellX, 821, 144, 72, 0.12f,
-                                      isPrimary ? C(250, 250, 252) : lerpCol(g_themeBgSecondary, C(12, 24, 42), 135),
-                                      actCols[c], isPrimary ? 3 : 2);
-                    drawTextHDCentered(fb, cellX + 72, 828, actTitles[c],
-                                       isPrimary ? C(14, 18, 28) : actCols[c], false, 130);
-                    drawTextHDCentered(fb, cellX + 72, 858, actSubs[c],
-                                       isPrimary ? C(30, 41, 59) : C(226, 232, 240), false, 130);
-                }
-            }
-
-            // Bottom Floating Translucent Liquid Glass Navigation Dock
-            drawLiquidGlassBox(fb, 24, H - 62, W - 48, 52, 16,
-                               lerpCol(g_themeBgSecondary, C(8, 16, 28), 125), g_themeTrimPrimary, 155, 2);
-
-            int footY = H - 36;
-            drawPSButtonIcon(fb, 45.0f, (float)footY, 13.0f, 'X');
-            drawTextHD(fb, 68, footY - 12, "DOWNLOAD", C(255, 255, 255), false);
-
-            drawPSButtonIcon(fb, 240.0f, (float)footY, 13.0f, 'S');
-            drawTextHD(fb, 262, footY - 12, "SEARCH KEYBOARD", g_themeTrimPrimary, false);
-
-            drawTextHD(fb, 520, footY - 12, "[L1 / R1] SWITCH TAB", C(226, 232, 240), false);
-            drawTextHD(fb, 840, footY - 12, "[L2 / R2] FAST SCROLL", C(167, 243, 208), false);
-            drawTextHD(fb, 1220, footY - 12, "[TOUCHPAD] TRACKLIST", C(203, 213, 225), false);
-
-            drawPSButtonIcon(fb, 1560.0f, (float)footY, 13.0f, 'O');
-            bool isSearchingOrTab = (g_rvActiveTab != RV_CAT_FEATURED || !g_rvSearchInput.empty() || !g_rvLiveSearchResults.empty());
-            drawTextHD(fb, 1582, footY - 12, isSearchingOrTab ? "CLEAR & STORE HOME" : "MAIN MENU", C(248, 113, 113), false);
-
-            if (g_rvKeyboardOpen) {
-                rectAlpha(fb, 0, 0, W, H, C(4, 9, 20), 210);
-
-                const int kbModalX = 210, kbModalY = 360, kbModalW = 1500, kbModalH = 590;
-
-                borderRect(fb, kbModalX, kbModalY, kbModalW, kbModalH, 3,
-                           lerpCol(g_themeBgSecondary, C(10, 18, 34), 120), g_themeTrimPrimary);
-                hline(fb, kbModalX + 4, kbModalX + kbModalW - 4, kbModalY + 4, 2, g_themeTrimSecondary);
-
-                borderRect(fb, kbModalX + 36, kbModalY + 26, kbModalW - 72, 68, 2,
-                           C(6, 12, 24), g_themeTrimPrimary);
-                static int s_rvKbBlink = 0; s_rvKbBlink++;
-                std::string dispInput = g_rvSearchInput.empty()
-                    ? std::string("Type song, artist, or charter to search rhythmverse.co...")
-                    : (g_rvSearchInput + ((s_rvKbBlink % 40 < 20) ? "|" : ""));
-                uint32_t inputTxtCol = g_rvSearchInput.empty() ? C(100, 116, 139) : C(255, 255, 255);
-                drawTextHD(fb, kbModalX + 58, kbModalY + 44, dispInput.c_str(), inputTxtCol, true, kbModalW - 340);
-
-                drawTextHDRight(fb, kbModalX + kbModalW - 56, kbModalY + 46, "[R2] SEARCH", C(52, 211, 153), false);
-
-                const int kbStartX = kbModalX + 36, kbStartY = kbModalY + 114;
-                const int keyW = 132, keyH = 72, gapX = 12, gapY = 12;
-
-                for (int r = 0; r < 4; r++) {
-                    for (int c = 0; c < 10; c++) {
-                        int kx = kbStartX + c * (keyW + gapX);
-                        int ky = kbStartY + r * (keyH + gapY);
-                        bool isSel = (g_rvVkRow == r && g_rvVkCol == c);
-
-                        if (isSel) {
-                            borderRect(fb, kx, ky, keyW, keyH, 3, C(250, 250, 252), g_themeTrimPrimary);
-                            rect(fb, kx + 4, ky + keyH - 8, keyW - 8, 4, g_themeTrimPrimary);
-                        } else {
-                            borderRect(fb, kx, ky, keyW, keyH, 2, C(15, 25, 44), C(45, 68, 102));
-                        }
-
-                        uint32_t txtCol = isSel ? C(14, 18, 28) : C(236, 242, 250);
-                        drawTextHDCentered(fb, kx + keyW / 2, ky + 21, g_vkKeyGrid[r][c], txtCol, isSel);
-                    }
-                }
-
-                int actY = kbStartY + 4 * (keyH + gapY) + 4;
-                int actWidths[4] = { 330, 330, 280, 452 };
-                int curX = kbStartX;
-                for (int i = 0; i < 4; i++) {
-                    int bw = actWidths[i];
-                    bool isSel = (g_rvVkRow == 4 && g_rvVkCol == i);
-                    uint32_t fillCol = isSel ? C(250, 250, 252)
-                                             : (i == 3 ? C(10, 52, 36) : C(15, 25, 44));
-                    uint32_t brdCol  = isSel ? g_themeTrimPrimary
-                                             : (i == 3 ? C(52, 211, 153) : C(56, 82, 122));
-                    borderRect(fb, curX, actY, bw, keyH, isSel ? 3 : 2, fillCol, brdCol);
-
-                    uint32_t txtCol = isSel ? C(14, 18, 28)
-                                            : (i == 3 ? C(110, 231, 183) : C(226, 232, 240));
-                    drawTextHDCentered(fb, curX + bw / 2, actY + 21, g_rvVkBottomLabels[i], txtCol, false, bw - 20);
-                    curX += bw + gapX;
-                }
-
-                // Bottom Shortcut Legend Strip inside Keyboard Modal (non-overlapping layout)
-                int legY = kbModalY + kbModalH - 42;
-                drawPSButtonIcon(fb, (float)(kbModalX + 48), (float)(legY + 13), 12.0f, 'X');
-                drawTextHD(fb, kbModalX + 68, legY, "SELECT", C(255, 255, 255), false);
-
-                drawPSButtonIcon(fb, (float)(kbModalX + 240), (float)(legY + 13), 12.0f, 'S');
-                drawTextHD(fb, kbModalX + 260, legY, "DELETE", g_themeTrimPrimary, false);
-
-                drawPSButtonIcon(fb, (float)(kbModalX + 440), (float)(legY + 13), 12.0f, 'T');
-                drawTextHD(fb, kbModalX + 460, legY, "SPACE", g_themeTrimSecondary, false);
-
-                drawPSButtonIcon(fb, (float)(kbModalX + 630), (float)(legY + 13), 12.0f, 'O');
-                drawTextHD(fb, kbModalX + 650, legY, "CLEAR / CLOSE", C(248, 113, 113), false);
-
-                drawTextHDRight(fb, kbModalX + kbModalW - 44, legY, "[R2 / OPTIONS] SEARCH", C(52, 211, 153), false);
+            // Interface Studio (ui_studio.h)
+            {
+                UiStoreInfo si;
+                si.storeName = "Rhythmverse store";
+                si.activeTab = g_rvActiveTab;
+                si.searching = g_rvIsSearching.load();
+                si.downloading = g_rvIsDownloading.load();
+                si.downloadPct = g_rvDownloadProgress.load();
+                si.statusBanner = rvStatusBannerSnap;
+                si.searchQuery = g_rvSearchInput.c_str();
+                drawStudioStore(fb, rvSongsSnap, g_rvCursor, si, sanitizeFolderChars);
+                if (g_rvKeyboardOpen)
+                    drawStudioSearchKeyboard(fb, g_rvSearchInput, "Song, artist or charter...", g_rvVkRow, g_rvVkCol);
             }
 
             flip();
@@ -8191,409 +7647,128 @@ int main() {
                 }
             }
 
-            // Live 1080p60 Video Backdrop (Crisp full-HD visibility behind macOS 26/27 Liquid Glass)
-            renderMenuBackdrop(fb, 76);
+            // Interface Studio : boutique de fonds animes (barre laterale de filtres + grille 3 x 3)
+            {
+                uiPageBackground(fb);
+                uiText(fb, 80, 30, "Animated backgrounds", UI_TEXT, UIF_HEADING);
+                char sub[128];
+                snprintf(sub, sizeof(sub), "Page %d / %d  \xC2\xB7  %d wallpapers", curPage, totPages, g_mlwTotalResults);
+                uiText(fb, 80, 30 + uiLineHeight(UIF_HEADING), sub, UI_TEXT3, UIF_SMALL);
+                uiGuitarStatus(fb, W - 80, 42);
 
-                // =========================================================================
-                // TOP HEADER: SONG BROWSER SLANTED CAPSULES (Exact Match to Quickplay UI)
-                // =========================================================================
-                // 1. Left Slanted Capsule: Store Title & Total Live Wallpapers
-                drawSlantedBox(fb, 18, 10, 620, 54, -14,
-                               lerpCol(g_themeBgSecondary, C(16, 22, 44), 125),
-                               C(168, 85, 247), 225, 2);
-                drawTextHD(fb, 36, 14, "MYLIVEWALLPAPERS STORE", C(255, 255, 255), false, 580);
-                char topSub[128];
-                snprintf(topSub, sizeof(topSub), "LIVE CATALOG: %d WALLPAPERS  •  PAGE %d OF %d",
-                         g_mlwTotalResults, curPage, totPages);
-                drawTextHD(fb, 36, 37, topSub, C(196, 181, 253), false, 580);
-
-                // 2. Center Slanted Capsule: Active Search Query / Live Status
-                drawSlantedBox(fb, 654, 10, 610, 54, -14,
-                               lerpCol(g_themeBgSecondary, C(10, 20, 38), 130),
-                               g_themeTrimPrimary, 225, 2);
-                if (!g_mlwSearchQuery.empty()) {
-                    char qBadge[128];
-                    snprintf(qBadge, sizeof(qBadge), "SEARCH FILTER: \"%s\" ([O] CLEAR)", g_mlwSearchQuery.c_str());
-                    drawTextHDCentered(fb, 959, 24, qBadge, C(250, 204, 21), false, 570);
-                } else {
-                    drawTextHDCentered(fb, 959, 24, g_mlwStatusBanner, C(224, 242, 254), false, 570);
-                }
-
-                // 3. Right Slanted Capsule: Active Resolution & Category Indicators
-                drawSlantedBox(fb, 1280, 10, 622, 54, -14,
-                               lerpCol(g_themeBgSecondary, C(16, 22, 44), 125),
-                               C(56, 189, 248), 225, 2);
-                char fltBadge[128];
-                snprintf(fltBadge, sizeof(fltBadge), "RES: %s   •   CAT: %s   •   %s",
-                         g_mlwResolutions[g_mlwSelectedResIdx].code,
-                         g_mlwCategories[g_mlwSelectedCatIdx].name,
-                         g_mlwSidebarFocused ? "SIDEBAR ACTIVE" : "GRID ACTIVE");
-                drawTextHDCentered(fb, 1591, 24, fltBadge, C(240, 249, 255), false, 590);
-
-                // =========================================================================
-                // LEFT SIDEBAR: INTERACTIVE macOS 26/27 LIQUID GLASS NAVIGATION (x=18..278)
-                // =========================================================================
-                const int sideX = 18, sideY = 72, sideW = 260, sideH = 936;
-                drawLiquidGlassBox(fb, sideX, sideY, sideW, sideH, 18,
-                                   lerpCol(g_themeBgSecondary, C(8, 14, 28), 145),
-                                   g_mlwSidebarFocused ? g_themeTrimPrimary : C(139, 92, 246),
-                                   205, g_mlwSidebarFocused ? 3 : 2);
-
-                // Search Bar Pill inside macOS Sidebar (Sidebar Cursor == 0)
-                bool isSearchFocused = (g_mlwSidebarFocused && g_mlwSidebarCursor == 0);
-                drawLiquidGlassBox(fb, sideX + 12, sideY + 14, sideW - 24, 40, 10,
-                                   isSearchFocused ? C(250, 250, 252) : C(14, 22, 42),
-                                   isSearchFocused ? g_themeTrimPrimary : C(56, 189, 248),
-                                   230, isSearchFocused ? 2 : 1);
-                drawTextHD(fb, sideX + 20, sideY + 21,
-                           g_mlwSearchQuery.empty() ? (isSearchFocused ? "[X] Open Search..." : "Search Store...") : g_mlwSearchQuery.c_str(),
-                           isSearchFocused ? C(12, 18, 30) : (g_mlwSearchQuery.empty() ? C(148, 163, 184) : C(250, 204, 21)),
-                           false, sideW - 36);
-
-                // Resolution Section Header (Sidebar Cursor 1 .. 5)
-                drawTextHD(fb, sideX + 16, sideY + 66, "RESOLUTION", C(168, 85, 247), false, sideW - 32);
-                for (int r = 0; r < NUM_MLW_RESOLUTIONS; r++) {
-                    bool isResSel = (r == g_mlwSelectedResIdx);
-                    bool isResFoc = (g_mlwSidebarFocused && g_mlwSidebarCursor == (1 + r));
-                    int ry = sideY + 94 + r * 34;
-                    if (isResFoc) {
-                        drawLiquidGlassBox(fb, sideX + 10, ry, sideW - 20, 30, 8,
-                                           C(250, 250, 252), g_themeTrimPrimary, 245, 2);
-                    } else if (isResSel) {
-                        drawLiquidGlassBox(fb, sideX + 10, ry, sideW - 20, 30, 8,
-                                           C(88, 28, 135), C(216, 180, 254), 225, 1);
+                // Apercu d'un fond : image decodee, sinon pave neutre
+                auto mlwThumb = [&](int x, int y, int w, int h, const MlwWallpaperItem& it) {
+                    ensureMlwPreviewWorkerRunning();
+                    if (!blitMlwRealPreviewRect(fb, W, H, x, y, w, h, it.id)) {
+                        uiRoundRect(fb, x, y, w, h, 10, UI_BG1);
+                        uiText(fb, x + w / 2, y + (h - uiLineHeight(UIF_SMALL)) / 2, "Loading...", UI_TEXT3, UIF_SMALL, UI_ALIGN_CENTER);
                     }
-                    uint32_t resTxtCol = isResFoc ? C(12, 18, 30) : (isResSel ? C(255, 255, 255) : C(186, 200, 218));
-                    drawTextHD(fb, sideX + 20, ry + 3, g_mlwResolutions[r].label, resTxtCol, false, sideW - 36);
-                }
+                };
 
-                // Categories Section Header (Sidebar Cursor 6 .. 21)
-                drawTextHD(fb, sideX + 16, sideY + 276, "CATEGORIES", C(56, 189, 248), false, sideW - 32);
-                for (int c = 0; c < NUM_MLW_CATEGORIES; c++) {
-                    bool isCatSel = (c == g_mlwSelectedCatIdx);
-                    bool isCatFoc = (g_mlwSidebarFocused && g_mlwSidebarCursor == (1 + NUM_MLW_RESOLUTIONS + c));
-                    int cy = sideY + 304 + c * 32;
-                    if (cy + 28 > sideY + sideH - 12) break;
-                    if (isCatFoc) {
-                        drawLiquidGlassBox(fb, sideX + 10, cy, sideW - 20, 28, 8,
-                                           C(250, 250, 252), g_themeTrimPrimary, 245, 2);
-                    } else if (isCatSel) {
-                        drawLiquidGlassBox(fb, sideX + 10, cy, sideW - 20, 28, 8,
-                                           C(14, 116, 144), C(103, 232, 249), 225, 1);
+                // Barre laterale : recherche, resolution, categories
+                const int sx = 80, sy = 120, sw = 290, sh = 850;
+                uiRoundRect(fb, sx, sy, sw, sh, 20, UI_SURF);
+                auto sideRow = [&](int y, int h, const char* label, bool focused, bool chosen) {
+                    if (focused) {
+                        uiRoundRect(fb, sx + 12, y, sw - 24, h, 10, UI_SURF_HI);
+                        uiRoundRect(fb, sx + 12, y + 8, 4, h - 16, 2, uiAccent());
                     }
-                    uint32_t catTxtCol = isCatFoc ? C(12, 18, 30) : (isCatSel ? C(255, 255, 255) : C(186, 200, 218));
-                    drawTextHD(fb, sideX + 20, cy + 2, g_mlwCategories[c].name, catTxtCol, false, sideW - 36);
+                    if (chosen) uiDot(fb, sx + sw - 34, y + h / 2, 5, uiAccent());
+                    uiText(fb, sx + 30, y + (h - uiLineHeight(UIF_SMALL)) / 2, label,
+                           focused ? UI_TEXT : (chosen ? UI_TEXT : UI_TEXT2), chosen ? UIF_SMALL_B : UIF_SMALL,
+                           UI_ALIGN_LEFT, sw - 80);
+                };
+                {
+                    bool foc = (g_mlwSidebarFocused && g_mlwSidebarCursor == 0);
+                    uiRoundRect(fb, sx + 12, sy + 14, sw - 24, 46, 23, foc ? UI_SURF_HI : UI_BG1);
+                    if (foc) uiRoundRect(fb, sx + 12, sy + 14 + 44, sw - 24, 2, 1, uiAccent());
+                    uiText(fb, sx + 32, sy + 37 - uiLineHeight(UIF_SMALL) / 2,
+                           g_mlwSearchQuery.empty() ? "Search..." : g_mlwSearchQuery.c_str(),
+                           g_mlwSearchQuery.empty() ? UI_TEXT3 : UI_TEXT, UIF_SMALL, UI_ALIGN_LEFT, sw - 64);
                 }
+                int yy = sy + 78;
+                uiText(fb, sx + 24, yy, "Resolution", UI_TEXT3, UIF_SMALL_B);
+                yy += 34;
+                for (int r = 0; r < NUM_MLW_RESOLUTIONS; r++, yy += 34)
+                    sideRow(yy, 32, g_mlwResolutions[r].label, g_mlwSidebarFocused && g_mlwSidebarCursor == 1 + r,
+                            r == g_mlwSelectedResIdx);
+                yy += 14;
+                uiText(fb, sx + 24, yy, "Categories", UI_TEXT3, UIF_SMALL_B);
+                yy += 34;
+                for (int c = 0; c < NUM_MLW_CATEGORIES && yy + 30 < sy + sh - 8; c++, yy += 32)
+                    sideRow(yy, 30, g_mlwCategories[c].name,
+                            g_mlwSidebarFocused && g_mlwSidebarCursor == 1 + NUM_MLW_RESOLUTIONS + c, c == g_mlwSelectedCatIdx);
 
-            // =========================================================================
-            // CENTER + RIGHT: macOS APP STORE FEATURED BANNER & 3x3 SEPARATED CARDS GRID
-            // =========================================================================
-            const int mainX = 294, mainY = 72, mainW = 1608, heroH = 176;
-            double animTime = (double)g_frameId / 60.0;
-
-            // 1. Top Featured Spotlight Hero Card (Shows Selected Wallpaper + Live Size & Specs)
-            drawLiquidGlassBox(fb, mainX, mainY, mainW, heroH, 18,
-                               lerpCol(g_themeBgSecondary, C(12, 18, 38), 140),
-                               C(168, 85, 247), 210, 2);
-
-            if (totalItems > 0 && g_mlwCursor >= 0 && g_mlwCursor < totalItems) {
-                const auto& curItem = mlwSnapshot[g_mlwCursor];
-                bool isThisDownloading = (g_mlwDownloading.load() && g_mlwDownloadingTitle == curItem.title);
-
-                // Large 16:9 Real Decoded Preview inside Hero Card (Left: 276x152)
-                drawWallpaperPhotoPreview(fb, mainX + 14, mainY + 12, 276, 152, curItem, animTime);
-
-                // macOS App Store Eyebrow Tag + Title + Metadata
-                drawTextHD(fb, mainX + 306, mainY + 14, "SPOTLIGHT LIVE WALLPAPER  •  1080P DIRECT STREAM",
-                           C(56, 189, 248), false, 840);
-                drawTextHD(fb, mainX + 306, mainY + 38, curItem.title.c_str(),
-                           C(255, 255, 255), true, 840);
-
-                // Separated Spec Badges (Category • Resolution • File Size • Output)
-                char specLine[256];
-                const char* sizeStr = curItem.sizeLabel.empty() ? "1080p MP4" : curItem.sizeLabel.c_str();
-                snprintf(specLine, sizeof(specLine),
-                         "Category: %s   •   Source: %s   •   File Size: %s   •   Output: 1080p60 H.264",
-                         curItem.category.c_str(), curItem.resolution.c_str(), sizeStr);
-                drawTextHD(fb, mainX + 306, mainY + 80, specLine, C(196, 181, 253), false, 840);
-
-                // Widened File Size & Resolution Pill Badges inside Hero Banner (Zero truncation!)
-                drawLiquidGlassBox(fb, mainX + 306, mainY + 116, 196, 36, 8,
-                                   C(18, 28, 52), C(56, 189, 248), 220, 1);
-                char szBadge[64];
-                snprintf(szBadge, sizeof(szBadge), "SIZE: %s", sizeStr);
-                drawTextHDCentered(fb, mainX + 306 + 98, mainY + 121, szBadge, C(224, 242, 254), false, 184);
-
-                drawLiquidGlassBox(fb, mainX + 512, mainY + 116, 206, 36, 8,
-                                   C(28, 20, 56), C(168, 85, 247), 220, 1);
-                drawTextHDCentered(fb, mainX + 512 + 103, mainY + 121,
-                                   "1080P60 DIRECT", C(233, 213, 255), false, 194);
-
-                drawLiquidGlassBox(fb, mainX + 728, mainY + 116, 210, 36, 8,
-                                   C(14, 24, 42), C(52, 211, 153), 220, 1);
-                drawTextHDCentered(fb, mainX + 728 + 105, mainY + 121,
-                                   "LOCKED 60 FPS", C(167, 243, 208), false, 198);
-
-                // Right Side of Hero Banner: Widened Primary Action Pill (actW = 420)
-                const int actW = 420, actH = 132;
-                const int actX = mainX + mainW - actW - 16, actY = mainY + 22;
-                drawLiquidGlassBox(fb, actX, actY, actW, actH, 16,
-                                   C(10, 16, 32), C(56, 189, 248), 205, 2);
-
-                if (isThisDownloading) {
-                    int progPct = g_mlwDownloadProgressPct.load();
-                    char dlTitle[64];
-                    snprintf(dlTitle, sizeof(dlTitle), "DOWNLOADING %d%%", progPct);
-                    drawTextHDCentered(fb, actX + actW / 2, actY + 16, dlTitle, C(250, 204, 21), false, actW - 32);
-
-                    const int pbX = actX + 24, pbY = actY + 50, pbW = actW - 48, pbH = 26;
-                    drawLiquidGlassBox(fb, pbX, pbY, pbW, pbH, 8, C(6, 12, 24), C(56, 189, 248), 220, 1);
-                    int fillW = (pbW - 6) * progPct / 100;
-                    if (fillW > 0) {
-                        drawLiquidGlassBox(fb, pbX + 3, pbY + 3, fillW, pbH - 6, 6,
-                                           C(168, 85, 247), C(233, 213, 255), 240, 1);
-                    }
-                    drawTextHDCentered(fb, actX + actW / 2, actY + 86,
-                                       "Saving to /data/GH_backgrounds/",
-                                       C(148, 163, 184), false, actW - 24);
-                } else if (curItem.downloaded) {
-                    bool isActiveBg = (g_selectedBgUserPath == curItem.localFilePath);
-                    drawLiquidGlassBox(fb, actX + 20, actY + 16, actW - 40, 56, 14,
-                                       isActiveBg ? C(6, 95, 70) : C(14, 116, 144),
-                                       isActiveBg ? C(52, 211, 153) : C(103, 232, 249), 235, 2);
-                    drawTextHDCentered(fb, actX + actW / 2, actY + 31,
-                                       isActiveBg ? "ACTIVE BACKGROUND" : "[X] APPLY BACKGROUND",
-                                       C(255, 255, 255), false, actW - 52);
-                    drawTextHDCentered(fb, actX + actW / 2, actY + 86,
-                                       "Saved in /data/GH_backgrounds/",
-                                       C(167, 243, 208), false, actW - 24);
-                } else {
-                    drawLiquidGlassBox(fb, actX + 20, actY + 16, actW - 40, 56, 14,
-                                       C(76, 29, 149), C(192, 132, 252), 235, 2);
-                    drawTextHDCentered(fb, actX + actW / 2, actY + 31,
-                                       "[X] GET 1080P MP4",
-                                       C(255, 255, 255), false, actW - 52);
-                    drawTextHDCentered(fb, actX + actW / 2, actY + 86,
-                                       "Direct 1080p60 H.264 Stream",
-                                       C(216, 180, 254), false, actW - 24);
-                }
-            }
-
-            // 2. 3x3 Separated macOS App Store Cards Grid (9 Cards per Page View)
-            const int gridY = 260;
-            const int cols = 3, rows = 3;
-            const int cardsPerView = cols * rows; // 9 cards visible at once
-            const int gapX = 16, gapY = 18;
-            const int cardW = (mainW - (cols - 1) * gapX) / cols; // 525 px
-            const int cardH = 236;
-
-            int gridPageStart = (g_mlwCursor / cardsPerView) * cardsPerView;
-
-            if (totalItems == 0) {
-                drawLiquidGlassBox(fb, mainX, gridY, mainW, 744, 18,
-                                   lerpCol(g_themeBgSecondary, C(8, 14, 26), 140),
-                                   C(139, 92, 246), 180, 2);
-                drawTextHDCentered(fb, mainX + mainW / 2, gridY + 340,
-                                   g_mlwSearching.load()
-                                       ? "Searching mylivewallpapers.com live catalog..."
-                                       : "No wallpapers match active filters. Press [CIRCLE] to clear search.",
-                                   C(196, 181, 253), false, mainW - 80);
-            } else {
-                for (int slot = 0; slot < cardsPerView; slot++) {
-                    int itemIdx = gridPageStart + slot;
-                    if (itemIdx >= totalItems) break;
-
-                    int r = slot / cols;
-                    int c = slot % cols;
-                    int cx = mainX + c * (cardW + gapX);
-                    int cy = gridY + r * (cardH + gapY);
-
-                    const auto& it = mlwSnapshot[itemIdx];
-                    bool isSel = (itemIdx == g_mlwCursor);
-                    bool isThisDownloading = (g_mlwDownloading.load() && g_mlwDownloadingTitle == it.title);
-
-                    // Separated macOS App Store Card Container with Clean Glass Border
-                    uint32_t cardBg = isSel ? lerpCol(C(32, 20, 62), C(58, 28, 110), 165)
-                                            : lerpCol(g_themeBgSecondary, C(10, 16, 32), 145);
-                    uint32_t cardBdr = isSel ? C(56, 189, 248) : C(68, 52, 118);
-                    drawLiquidGlassBox(fb, cx, cy, cardW, cardH, 16,
-                                       cardBg, cardBdr, isSel ? 235 : 190, isSel ? 3 : 1);
-
-                    // Top Accent Highlight Line on Selected Card
-                    if (isSel) {
-                        hline(fb, cx + 14, cx + cardW - 14, cy + 3, 2, C(167, 243, 208));
-                    }
-
-                    // Left Side of Card: Real Decoded 16:9 Wallpaper Video Frame (200x128)
-                    drawWallpaperPhotoThumbnail(fb, cx + 12, cy + 12, 200, 128, it);
-
-                    // Right Side of Card: Wallpaper Title, Category, Resolution & File Size Badges (289px wide)
-                    int infoX = cx + 224;
-                    int infoW = cardW - 236;
-
-                    char rankBuf[48];
-                    snprintf(rankBuf, sizeof(rankBuf), "#%d  •  %s",
-                             (curPage - 1) * 28 + itemIdx + 1, it.category.c_str());
-                    drawTextHD(fb, infoX, cy + 12, rankBuf,
-                               isSel ? C(56, 189, 248) : C(148, 163, 184), false, infoW);
-
-                    // Title uses standard font height with 289px room
-                    drawTextHD(fb, infoX, cy + 38, it.title.c_str(),
-                               C(255, 255, 255), false, infoW);
-
-                    // Resolution Pill Badge (128px wide)
-                    drawLiquidGlassBox(fb, infoX, cy + 70, 128, 28, 6,
-                                       C(20, 28, 54), C(168, 85, 247), 210, 1);
-                    drawTextHDCentered(fb, infoX + 64, cy + 72,
-                                       "1080P60", C(233, 213, 255), false, 118);
-
-                    // Real File Size Pill Badge (148px wide)
-                    const char* cardSize = it.sizeLabel.empty() ? "1080p MP4" : it.sizeLabel.c_str();
-                    drawLiquidGlassBox(fb, infoX + 136, cy + 70, 148, 28, 6,
-                                       C(14, 28, 48), C(56, 189, 248), 210, 1);
-                    drawTextHDCentered(fb, infoX + 136 + 74, cy + 72, cardSize,
-                                       C(224, 242, 254), false, 138);
-
-                    // Stream Quality Subtitle
-                    drawTextHD(fb, infoX, cy + 106,
-                               it.downloaded ? "Installed • Ready" : "Direct H.264 MP4",
-                               it.downloaded ? C(52, 211, 153) : C(148, 163, 184), false, infoW);
-
-                    // Bottom Separator Divider
-                    hline(fb, cx + 12, cx + cardW - 12, cy + 154, 1,
-                          isSel ? C(88, 110, 165) : C(36, 46, 72));
-
-                    // Card Footer: Concise Status Text on Left (Zero truncation!)
-                    drawTextHD(fb, cx + 16, cy + 176,
-                               it.downloaded ? "INSTALLED IN BG" : "READY TO GET",
-                               it.downloaded ? C(52, 211, 153) : C(148, 163, 184), false, 320);
-
-                    // Card Footer: Button on Right (148px wide, regular HD font so label fits cleanly!)
-                    int btnW = 148, btnH = 42;
-                    int btnX = cx + cardW - btnW - 14, btnY = cy + 166;
-                    if (isThisDownloading) {
-                        char dlPct[32];
-                        snprintf(dlPct, sizeof(dlPct), "DL %d%%", g_mlwDownloadProgressPct.load());
-                        drawLiquidGlassBox(fb, btnX, btnY, btnW, btnH, 10,
-                                           C(120, 53, 15), C(251, 191, 36), 230, 2);
-                        drawTextHDCentered(fb, btnX + btnW / 2, btnY + 9, dlPct, C(254, 240, 138), false, btnW - 14);
-                    } else if (it.downloaded) {
-                        bool isActiveBg = (g_selectedBgUserPath == it.localFilePath);
-                        drawLiquidGlassBox(fb, btnX, btnY, btnW, btnH, 10,
-                                           isActiveBg ? C(6, 95, 70) : C(14, 68, 92),
-                                           isActiveBg ? C(52, 211, 153) : C(56, 189, 248), 230, 2);
-                        drawTextHDCentered(fb, btnX + btnW / 2, btnY + 9,
-                                           isActiveBg ? "ACTIVE" : "[X] APPLY",
-                                           C(255, 255, 255), false, btnW - 14);
+                // Fond selectionne en grand
+                const int mx = sx + sw + 24, mw = W - 80 - mx, my = sy, mh = 200;
+                uiRoundRect(fb, mx, my, mw, mh, 20, UI_SURF);
+                if (totalItems > 0 && g_mlwCursor >= 0 && g_mlwCursor < totalItems) {
+                    const auto& cur = mlwSnapshot[g_mlwCursor];
+                    bool dl = (g_mlwDownloading.load() && g_mlwDownloadingTitle == cur.title);
+                    mlwThumb(mx + 16, my + 16, 299, 168, cur);
+                    int tx = mx + 340, tw = mw - 340 - 400;
+                    uiText(fb, tx, my + 30, cur.title.c_str(), UI_TEXT, UIF_HEADING, UI_ALIGN_LEFT, tw);
+                    char meta[160];
+                    snprintf(meta, sizeof(meta), "%s  \xC2\xB7  %s", cur.category.c_str(),
+                             cur.sizeLabel.empty() ? "1080p MP4" : cur.sizeLabel.c_str());
+                    uiText(fb, tx, my + 30 + uiLineHeight(UIF_HEADING) + 6, meta, UI_TEXT2, UIF_BODY, UI_ALIGN_LEFT, tw);
+                    if (g_mlwStatusBanner[0])
+                        uiText(fb, tx, my + 140, g_mlwStatusBanner, UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, tw);
+                    const int bx = mx + mw - 380, bw = 352;
+                    if (dl) {
+                        int pct = g_mlwDownloadProgressPct.load();
+                        char b[48];
+                        snprintf(b, sizeof(b), "Downloading... %d %%", pct);
+                        uiText(fb, bx, my + 60, b, UI_TEXT, UIF_BODY_B);
+                        uiRoundRect(fb, bx, my + 110, bw, 10, 5, UI_LINE);
+                        uiRoundRect(fb, bx, my + 110, std::max(10, bw * std::clamp(pct, 0, 100) / 100), 10, 5, uiAccent());
+                    } else if (cur.downloaded) {
+                        bool active = (g_selectedBgUserPath == cur.localFilePath);
+                        uiButton(fb, bx, my + 68, bw, 64, active ? "Active background" : "Use as background", !active);
                     } else {
-                        drawLiquidGlassBox(fb, btnX, btnY, btnW, btnH, 10,
-                                           isSel ? C(76, 29, 149) : C(22, 30, 58),
-                                           isSel ? C(192, 132, 252) : C(96, 165, 250), 225, isSel ? 2 : 1);
-                        drawTextHDCentered(fb, btnX + btnW / 2, btnY + 9,
-                                           isSel ? "[X] GET" : "GET",
-                                           C(255, 255, 255), false, btnW - 14);
-                    }
-                }
-            }
-
-            // =========================================================================
-            // BOTTOM NAVIGATION DOCK (Clean Song Browser Pill Footer - Avoids GoldHEN FPS)
-            // =========================================================================
-            drawLiquidGlassBox(fb, 18, H - 56, W - 36, 46, 14,
-                               lerpCol(g_themeBgSecondary, C(8, 16, 28), 130), C(168, 85, 247), 185, 2);
-
-            int footY = H - 33;
-            // Shifted start to x=160 to prevent any collision with GoldHEN FPS display (x=20..140)
-            drawPSButtonIcon(fb, 160.0f, (float)footY, 13.0f, 'X');
-            drawTextHD(fb, 182, footY - 12, "CONFIRM / GET BG", C(255, 255, 255), false);
-
-            drawPSButtonIcon(fb, 435.0f, (float)footY, 13.0f, 'S');
-            drawTextHD(fb, 457, footY - 12, "SEARCH STORE", g_themeTrimPrimary, false);
-
-            drawTextHD(fb, 695, footY - 12, "[STICK/DPAD] SIDEBAR & GRID", C(167, 243, 208), false);
-            drawTextHD(fb, 1085, footY - 12, "[L1/R1] PAGE", C(250, 204, 21), false);
-
-            drawPSButtonIcon(fb, 1330.0f, (float)footY, 13.0f, 'T');
-            drawTextHD(fb, 1352, footY - 12, "SURPRISE ME", C(233, 213, 255), false);
-
-            drawPSButtonIcon(fb, 1620.0f, (float)footY, 13.0f, 'O');
-            bool isSearching = !g_mlwSearchQuery.empty();
-            drawTextHD(fb, 1642, footY - 12, isSearching ? "CLEAR SEARCH" : "MAIN MENU", C(248, 113, 113), false);
-
-            // Sleek macOS 26/27 Liquid Glass On-Screen Virtual Keyboard Modal
-            if (g_mlwVkOpen) {
-                rectAlpha(fb, 0, 0, W, H, C(4, 9, 20), 215);
-
-                const int kbModalX = 210, kbModalY = 360, kbModalW = 1500, kbModalH = 590;
-                drawLiquidGlassModal(fb, kbModalX, kbModalY, kbModalW, kbModalH, C(168, 85, 247), g_themeTrimPrimary, g_themeBgSecondary);
-
-                drawLiquidGlassBox(fb, kbModalX + 36, kbModalY + 26, kbModalW - 72, 68, 14,
-                                   C(6, 12, 24), C(168, 85, 247), 225, 2);
-                static int s_mlwBlink = 0;
-                s_mlwBlink++;
-                std::string dispInput = (strlen(g_mlwVkBuffer) == 0)
-                    ? std::string("Search wallpapers (Anime, Nature, Cyberpunk, 1080p, etc.)...")
-                    : (std::string(g_mlwVkBuffer) + ((s_mlwBlink % 40 < 20) ? "|" : ""));
-                uint32_t inputTxtCol = (strlen(g_mlwVkBuffer) == 0) ? C(100, 116, 139) : C(255, 255, 255);
-                drawTextHD(fb, kbModalX + 58, kbModalY + 44, dispInput.c_str(), inputTxtCol, false, kbModalW - 340);
-
-                drawTextHDRight(fb, kbModalX + kbModalW - 56, kbModalY + 46, "[R2] SEARCH", C(52, 211, 153), false);
-
-                const int kbStartX = kbModalX + 36, kbStartY = kbModalY + 114;
-                const int keyW = 132, keyH = 72, gapX = 12, gapY = 12;
-
-                for (int r = 0; r < 4; r++) {
-                    for (int c = 0; c < 10; c++) {
-                        int kx = kbStartX + c * (keyW + gapX);
-                        int ky = kbStartY + r * (keyH + gapY);
-                        bool isSel = (g_mlwVkRow == r && g_mlwVkCol == c);
-
-                        if (isSel) {
-                            borderRect(fb, kx, ky, keyW, keyH, 3, C(250, 250, 252), C(168, 85, 247));
-                            rect(fb, kx + 4, ky + keyH - 8, keyW - 8, 4, C(168, 85, 247));
-                        } else {
-                            borderRect(fb, kx, ky, keyW, keyH, 2, C(15, 25, 44), C(45, 68, 102));
-                        }
-
-                        uint32_t txtCol = isSel ? C(14, 18, 28) : C(236, 242, 250);
-                        drawTextHDCentered(fb, kx + keyW / 2, ky + 21, g_vkKeyGrid[r][c], txtCol, isSel);
+                        uiButton(fb, bx, my + 68, bw, 64, "Download", !g_mlwSidebarFocused);
                     }
                 }
 
-                int actY = kbStartY + 4 * (keyH + gapY) + 4;
-                int actWidths[4] = { 330, 330, 280, 452 };
-                int curX = kbStartX;
-                for (int i = 0; i < 4; i++) {
-                    int bw = actWidths[i];
-                    bool isSel = (g_mlwVkRow == 4 && g_mlwVkCol == i);
-                    uint32_t fillCol = isSel ? C(250, 250, 252)
-                                             : (i == 3 ? C(48, 16, 78) : C(15, 25, 44));
-                    uint32_t brdCol  = isSel ? C(168, 85, 247)
-                                             : (i == 3 ? C(192, 132, 252) : C(56, 82, 122));
-                    borderRect(fb, curX, actY, bw, keyH, isSel ? 3 : 2, fillCol, brdCol);
-
-                    uint32_t txtCol = isSel ? C(14, 18, 28)
-                                            : (i == 3 ? C(233, 213, 255) : C(226, 232, 240));
-                    drawTextHDCentered(fb, curX + bw / 2, actY + 21, g_mlwVkBottomLabels[i], txtCol, false, bw - 20);
-                    curX += bw + gapX;
+                // Grille 3 x 3
+                const int gy = my + mh + 20, gap = 16, cols = 3, per = 9;
+                const int cw = (mw - (cols - 1) * gap) / cols, ch = (sy + sh - gy - 2 * gap) / 3;
+                int pageStart = (g_mlwCursor / per) * per;
+                if (totalItems == 0) {
+                    uiText(fb, mx + mw / 2, gy + 220, g_mlwSearching.load() ? "Searching..." : "No wallpapers here",
+                           UI_TEXT, UIF_HEADING, UI_ALIGN_CENTER);
+                    uiText(fb, mx + mw / 2, gy + 280, "Press Circle to clear the search", UI_TEXT2, UIF_SMALL, UI_ALIGN_CENTER);
+                } else {
+                    for (int slot = 0; slot < per && pageStart + slot < totalItems; slot++) {
+                        int idx = pageStart + slot;
+                        const auto& it = mlwSnapshot[idx];
+                        int cx = mx + (slot % cols) * (cw + gap), cy = gy + (slot / cols) * (ch + gap);
+                        bool sel = (idx == g_mlwCursor);
+                        bool focusSel = sel && !g_mlwSidebarFocused;
+                        if (focusSel) uiRoundRect(fb, cx - 3, cy - 3, cw + 6, ch + 6, 19, uiAccent());
+                        uiRoundRect(fb, cx, cy, cw, ch, 16, sel ? UI_SURF_HI : UI_SURF);
+                        const int tw2 = 220, th = 124;
+                        mlwThumb(cx + 12, cy + (ch - th) / 2, tw2, th, it);
+                        int ix = cx + 12 + tw2 + 16, iw = cw - (ix - cx) - 14;
+                        uiText(fb, ix, cy + 16, it.title.c_str(), UI_TEXT, UIF_SMALL_B, UI_ALIGN_LEFT, iw);
+                        uiText(fb, ix, cy + 50, it.category.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, iw);
+                        bool dl = (g_mlwDownloading.load() && g_mlwDownloadingTitle == it.title);
+                        const char* st = dl ? "Downloading..." : it.downloaded
+                            ? ((g_selectedBgUserPath == it.localFilePath) ? "Active" : "Installed")
+                            : (it.sizeLabel.empty() ? "1080p MP4" : it.sizeLabel.c_str());
+                        uint32_t stc = (it.downloaded || dl) ? UI_OK : UI_TEXT3;
+                        if (it.downloaded) uiDot(fb, ix + 5, cy + ch - 34 + uiLineHeight(UIF_SMALL) / 2, 5, UI_OK);
+                        uiText(fb, ix + (it.downloaded ? 18 : 0), cy + ch - 34, st, stc, UIF_SMALL, UI_ALIGN_LEFT, iw - 18);
+                    }
                 }
 
-                int legY = kbModalY + kbModalH - 42;
-                drawPSButtonIcon(fb, (float)(kbModalX + 48), (float)(legY + 13), 12.0f, 'X');
-                drawTextHD(fb, kbModalX + 68, legY, "SELECT", C(255, 255, 255), false);
+                static const UiHint hints[] = { {'X', "Select"}, {'L', "Page"}, {'S', "Search"}, {'T', "Surprise me"}, {'O', "Back"} };
+                uiHintBar(fb, 80, H - 84, hints, 5);
 
-                drawPSButtonIcon(fb, (float)(kbModalX + 240), (float)(legY + 13), 12.0f, 'S');
-                drawTextHD(fb, kbModalX + 260, legY, "DELETE", g_themeTrimPrimary, false);
-
-                drawPSButtonIcon(fb, (float)(kbModalX + 440), (float)(legY + 13), 12.0f, 'T');
-                drawTextHD(fb, kbModalX + 460, legY, "SPACE", C(168, 85, 247), false);
-
-                drawPSButtonIcon(fb, (float)(kbModalX + 630), (float)(legY + 13), 12.0f, 'O');
-                drawTextHD(fb, kbModalX + 650, legY, "CLEAR / CLOSE", C(248, 113, 113), false);
-
-                drawTextHDRight(fb, kbModalX + kbModalW - 44, legY, "[R2 / OPTIONS] SEARCH", C(52, 211, 153), false);
+                if (g_mlwVkOpen)
+                    drawStudioSearchKeyboard(fb, std::string(g_mlwVkBuffer), "Search wallpapers (anime, nature, cyberpunk...)",
+                                             g_mlwVkRow, g_mlwVkCol);
             }
-
 
             flip();
             continue;
