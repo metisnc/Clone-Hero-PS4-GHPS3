@@ -48,6 +48,7 @@ extern "C" int sceSystemServiceLoadExec(const char* path, char* const argv[]);
 #include "bridge_store.h"
 #include "rhythmverse_store.h"
 #include "mylivewallpapers_store.h"
+#include "gh_guitar.h"
 
 // CRITICAL FOR 1080P MP4 & MULTI-STEM OPUS DECODING ON PS4 ORBIS OS:
 // Unlock unlimited dynamic libc.prx heap growth (default PS4 libc heap is capped at 64MB!)
@@ -4783,6 +4784,7 @@ static std::atomic<int64_t> g_submitted{0};
 static std::atomic<uint64_t> g_audioTicks{0};
 static std::atomic<int64_t> g_seekRequestFrame{-999999999LL};
 static std::atomic<int> g_held{0}, g_calibMs{0};
+static std::atomic<bool> g_ghStarPowerRequest{false}; // Star Power demande par la guitare USB (Select / tilt)
 static std::atomic<int> g_uiPressed{0};
 static std::atomic<int> g_stickYDelta{0};
 static std::atomic<int> g_stickXDelta{0};
@@ -5073,11 +5075,44 @@ static void* audioThread(void*) {
         g_audioTicks.fetch_add(GRAIN);
 
         OrbisPadData pd;
-        if (scePadReadState(g_pad, &pd) != 0) continue;
+        if (scePadReadState(g_pad, &pd) != 0) {
+            // Manette absente ou eteinte : on continue quand meme pour la guitare USB
+            memset(&pd, 0, sizeof(pd));
+            if (sizeof(OrbisPadData) >= 8) {
+                uint8_t* rawp = reinterpret_cast<uint8_t*>(&pd);
+                rawp[4] = rawp[5] = rawp[6] = rawp[7] = 0x80; // sticks au centre
+            }
+        }
         int b = pd.buttons;
+
+        // Guitare Guitar Hero PS3 (dongle USB) : strum = croix haut/bas, Start = pause partout ;
+        // dans les menus, les frettes reprennent les touches PS3 (vert = X, rouge = O, ...).
+        // En jeu, les frettes vont directement aux colonnes (plus bas), sans passer par les
+        // profils manette, pour ne pas entrer en conflit avec un remappage.
+        GhGuitarState gh = ghGuitarRead();
+        if (gh.connected) {
+            if (gh.hat == GH_HAT_UP)   b |= ORBIS_PAD_BUTTON_UP;
+            if (gh.hat == GH_HAT_DOWN) b |= ORBIS_PAD_BUTTON_DOWN;
+            if (gh.buttons & GH_BTN_START) b |= ORBIS_PAD_BUTTON_OPTIONS;
+            if (state != STATE_PLAYING) {
+                if (gh.hat == GH_HAT_LEFT)  b |= ORBIS_PAD_BUTTON_LEFT;
+                if (gh.hat == GH_HAT_RIGHT) b |= ORBIS_PAD_BUTTON_RIGHT;
+                if (gh.frets & 0x01) b |= ORBIS_PAD_BUTTON_CROSS;
+                if (gh.frets & 0x02) b |= ORBIS_PAD_BUTTON_CIRCLE;
+                if (gh.frets & 0x04) b |= ORBIS_PAD_BUTTON_TRIANGLE;
+                if (gh.frets & 0x08) b |= ORBIS_PAD_BUTTON_SQUARE;
+                if (gh.frets & 0x10) b |= ORBIS_PAD_BUTTON_L1;
+            }
+            // Star Power : bouton Select ou guitare levee (front montant uniquement)
+            static bool s_ghPrevSp = false;
+            bool spNow = (gh.buttons & GH_BTN_SELECT) || gh.tilted;
+            if (spNow && !s_ghPrevSp && state == STATE_PLAYING) g_ghStarPowerRequest.store(true);
+            s_ghPrevSp = spNow;
+        }
 
         // Track live Whammy bar / Analog Stick deflection (smoothed envelope)
         float rawWhammy = (state == STATE_PLAYING) ? extractWhammyFromPad(pd, b) : 0.0f;
+        if (gh.connected && state == STATE_PLAYING) rawWhammy = std::max(rawWhammy, gh.whammy);
         float curWhammy = g_whammyAmount.load();
         float nextWhammy = (rawWhammy > curWhammy)
             ? std::min(1.0f, curWhammy + 0.08f)
@@ -5091,6 +5126,7 @@ static void* audioThread(void*) {
                 held |= (1 << l);
             }
         }
+        if (gh.connected) held |= gh.frets; // frettes guitare -> colonnes 1..5
         g_held.store(held);
 
         int pressed = b & ~prev;
@@ -5395,6 +5431,7 @@ int main() {
 
     scePadInit();
     g_pad = scePadOpen(uid, 0, 0, NULL);
+    ghGuitarStart(); // Guitares Guitar Hero PS3 (dongle USB), lues hors scePad
     sceAudioOutInit();
     g_audio = sceAudioOutOpen(ORBIS_USER_SERVICE_USER_ID_SYSTEM, ORBIS_AUDIO_OUT_PORT_TYPE_MAIN, 0, GRAIN, RATE, ORBIS_AUDIO_OUT_PARAM_FORMAT_S16_STEREO);
     g_submitted.store(-(int64_t)(LEAD * RATE));
@@ -5549,6 +5586,9 @@ int main() {
             char buildCreatorBuf[96];
             snprintf(buildCreatorBuf, sizeof(buildCreatorBuf), "%s  •  by rieuxmin", BUILD_FULL_STR);
             drawTextHDRight(fb, W - 48, 34, buildCreatorBuf, g_themeTrimPrimary, false);
+            drawTextHDRight(fb, W - 48, 176,
+                            g_ghConnected.load() ? "USB GUITAR: CONNECTED" : "USB GUITAR: NOT DETECTED",
+                            g_ghConnected.load() ? C(52, 211, 153) : C(148, 163, 184), false);
             borderRect(fb, W - 472, 68, 424, 96, 2,
                        lerpCol(g_themeBgSecondary, C(12, 20, 34), 125), g_themeTrimPrimary);
             if (!catalog.empty()) {
@@ -9576,7 +9616,7 @@ int main() {
                     }
                 }
                 // R2 (or custom Star Power mask) activates Star Power when >= 50%
-                if (pressed & g_laneMasks[5].load()) g.activateStarPower(now);
+                if ((pressed & g_laneMasks[5].load()) || g_ghStarPowerRequest.exchange(false)) g.activateStarPower(now);
 
                 // Bot Autoplay: If enabled, automatically strum/tap notes when they cross the hit line!
                 if (g_botAutoplay.load()) {

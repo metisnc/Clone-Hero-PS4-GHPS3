@@ -384,7 +384,7 @@ ld.lld -m elf_x86_64 -pie --script "$OO_PS4_TOOLCHAIN/link.x" --eh-frame-hdr \
     "$OPUS_OBJ_DIR/"*.o \
     "$BEARSSL_OBJ_DIR/"*.o \
     "$OPENH264_OBJ_DIR/"*.o \
-    -lc++ -lc -lkernel -lSceVideoOut -lSceAudioOut -lScePad -lSceUserService -lSceSystemService $EXTRA_NET_LIB
+    -lc++ -lc -lkernel -lSceVideoOut -lSceAudioOut -lScePad -lSceUserService -lSceSystemService -lSceSysmodule $EXTRA_NET_LIB
 
 CREATE_FSELF="$OO_PS4_TOOLCHAIN/bin/linux/create-fself"
 [ ! -x "$CREATE_FSELF" ] && CREATE_FSELF="$(command -v create-fself)"
