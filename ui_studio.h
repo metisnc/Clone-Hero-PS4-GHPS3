@@ -976,25 +976,25 @@ static void drawStudioGuide(uint32_t* fb) {
         { 'S', "Star Power: press Select or tilt the guitar up", "Star Power: press R2 or the touchpad" },
     };
     static const UiGuideLine songs[] = {
-        { 0, "Download songs in one click from the Enchor.us and Rhythmverse stores", nullptr },
-        { 0, "Or copy song folders to /data/GH/ (FTP) or /mnt/usb0/GH/ (USB key)", nullptr },
-        { 0, "A folder holds notes.chart or notes.mid, song.ini and the audio files", nullptr },
-        { 0, ".sng files placed in /data/GH/ are unpacked automatically", nullptr },
-        { 0, "Song list: sort the songs, and delete them from the song menu", nullptr },
+        { 0, "Download in one click from Enchor.us and Rhythmverse", nullptr },
+        { 0, "Or copy song folders to /data/GH/ (FTP) or GH/ on a USB key", nullptr },
+        { 0, "Each folder: notes.chart or notes.mid, song.ini and audio", nullptr },
+        { 0, ".sng files in /data/GH/ are unpacked automatically", nullptr },
+        { 0, "Song list: sort songs, delete them from the song menu", nullptr },
     };
     static const UiGuideLine calib[] = {
-        { 0, "Audio tab: run the guided calibration once for your TV and sound system", nullptr },
+        { 0, "Audio tab: run the guided calibration once for your setup", nullptr },
         { 0, "Step 1 sets the audio delay, step 2 the video delay", nullptr },
-        { 0, "The video delay can also be adjusted live from the pause menu", nullptr },
+        { 0, "The video delay can also be adjusted from the pause menu", nullptr },
         { 0, "Timing tolerance: Large feels like Guitar Hero", nullptr },
-        { 0, "Tilt calibration (Audio tab): follow the steps on screen", nullptr },
+        { 0, "Tilt calibration (Audio tab): follow the on-screen steps", nullptr },
     };
     static const UiGuideLine videos[] = {
-        { 0, "Animated backgrounds: download a wallpaper, then apply it in one click", nullptr },
-        { 0, "Put an .mp4 file in a song's folder to play it during that song", nullptr },
-        { 0, "Videos tab: choose the background source and open the video viewer", nullptr },
+        { 0, "Animated backgrounds: download, then apply in one click", nullptr },
+        { 0, "An .mp4 in a song's folder plays during that song", nullptr },
+        { 0, "Videos tab: background source and video viewer", nullptr },
         { 0, "Recommended format: 1080p H.264 MP4 without sound", nullptr },
-        { 0, "Highways tab: add your own highway images to /data/GH/highways/", nullptr },
+        { 0, "Custom highways: images in /data/GH/highways/", nullptr },
     };
     uiGuideCardStudio(fb, x0, y0, w, h, "Playing with the guitar", play, 6);
     uiGuideCardStudio(fb, x0 + w + gap, y0, w, h, "Adding songs", songs, 5);
