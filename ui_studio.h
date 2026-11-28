@@ -152,10 +152,15 @@ static std::string uiSongMeta(const SongEntry& s) {
 }
 
 // Pastilles de difficulte : nom + nombre de notes ; selected = difficulte choisie (-1 : aucune)
-static void uiDifficultyChips(uint32_t* fb, int x, int y, int w, const SongEntry& s, int selected) {
-    const int gap = 12, chipW = (w - 3 * gap) / 4, chipH = 74;
+// Sur une ligne si la place le permet, sinon en grille 2 x 2. Renvoie la hauteur occupee.
+static int uiDifficultyChips(uint32_t* fb, int x, int y0, int w, const SongEntry& s, int selected) {
+    const int gap = 12, chipH = 74;
+    const bool grid = (w - 3 * gap) / 4 < 200;
+    const int perRow = grid ? 2 : 4;
+    const int chipW = (w - (perRow - 1) * gap) / perRow;
     for (int d = 0; d < 4; d++) {
-        int cx = x + d * (chipW + gap);
+        int cx = x + (d % perRow) * (chipW + gap);
+        int y = y0 + (d / perRow) * (chipH + gap);
         bool has = s.diffNoteCounts[d] > 0;
         bool sel = (d == selected);
         uiRoundRect(fb, cx, y, chipW, chipH, 12, sel ? UI_SURF_HI : UI_BG1);
@@ -167,6 +172,7 @@ static void uiDifficultyChips(uint32_t* fb, int x, int y, int w, const SongEntry
         else snprintf(buf, sizeof(buf), "%s", "-");
         uiText(fb, cx + 20, y + 40, buf, UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, chipW - 26);
     }
+    return grid ? 2 * chipH + gap : chipH;
 }
 
 // Statistiques personnelles : 3 colonnes (meilleur score, precision, etoiles) ou "Pas encore joue"
@@ -303,15 +309,26 @@ static void drawStudioSongList(uint32_t* fb, const std::vector<SongEntry>& catal
         uiText(fb, listX + listW / 2, 500, "Add songs to /data/GH or use a store", UI_TEXT2, UIF_SMALL, UI_ALIGN_CENTER);
     } else {
         const int rowH = 74, headH = 46;
-        // Fenetre visible : la selection reste vers le tiers superieur
+        // Hauteur occupee de "from" jusqu'a "to" inclus (separateurs de lettre compris)
+        auto spanHeight = [&](int from, int to) {
+            int h = 0;
+            int prev = from > 0 ? getSongAlphaBucket(catalog[from - 1]) : -1;
+            for (int i = from; i <= to; i++) {
+                if (st.sortedAZ) {
+                    int b = getSongAlphaBucket(catalog[i]);
+                    if (b != prev) { h += headH; prev = b; }
+                }
+                h += rowH;
+            }
+            return h;
+        };
+        // Fenetre visible : la selection reste vers le tiers superieur...
         int first = std::max(0, sel - 3);
-        // Remonte si la fin de liste laisse du vide
-        {
-            int need = bottom - top, used = 0, i = total - 1;
-            for (; i >= 0 && used + rowH <= need; i--) used += rowH;
-            int lastFirst = std::max(0, i + 1);
-            if (first > lastFirst) first = lastFirst;
-        }
+        // ...mais on avance tant que la ligne selectionnee depasserait le bas
+        while (first < sel && spanHeight(first, sel) > bottom - top) first++;
+        // ...et on remonte si la fin de liste laisse du vide
+        while (first > 0 && spanHeight(first - 1, total - 1) <= bottom - top) first--;
+        while (first < sel && spanHeight(first, sel) > bottom - top) first++;
         int y = top;
         int prevBucket = first > 0 ? getSongAlphaBucket(catalog[first - 1]) : -1;
         for (int i = first; i < total && y + rowH <= bottom; i++) {
@@ -372,7 +389,7 @@ static void drawStudioSongList(uint32_t* fb, const std::vector<SongEntry>& catal
         uiText(fb, x, y, meta.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, w);
         y += uiLineHeight(UIF_SMALL) + 22;
         uiSongStats(fb, x, y, w, s);
-        uiDifficultyChips(fb, x, cardY + cardH - pad - 74, w, s, st.selectedDiff);
+        uiDifficultyChips(fb, x, cardY + cardH - pad - (2 * 74 + 12), w, s, st.selectedDiff);
     }
 
     // ----- Message temporaire
