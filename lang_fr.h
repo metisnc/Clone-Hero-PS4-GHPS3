@@ -538,7 +538,7 @@ static const TrEntry g_trFr[] = {
     { "Space", "Espace" },
     { "Clear", "Vider" },
     { "Song, artist or charter...", "Morceau, artiste ou auteur..." },
-    { "Page %d / %d  · %d wallpapers", "Page %d / %d  · %d fonds" },
+    { "Page %d / %d  ·  %d wallpapers", "Page %d / %d  ·  %d fonds" },
     { "Loading...", "Chargement..." },
     { "Search...", "Rechercher..." },
     { "Resolution", "Résolution" },

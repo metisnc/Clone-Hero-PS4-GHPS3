@@ -7712,7 +7712,7 @@ int main() {
                     snprintf(meta, sizeof(meta), "%s  \xC2\xB7  %s", cur.category.c_str(),
                              cur.sizeLabel.empty() ? "1080p MP4" : cur.sizeLabel.c_str());
                     uiText(fb, tx, my + 30 + uiLineHeight(UIF_HEADING) + 6, meta, UI_TEXT2, UIF_BODY, UI_ALIGN_LEFT, tw);
-                    if (g_mlwStatusBanner[0])
+                    if (g_mlwStatusBanner[0] && strncmp(g_mlwStatusBanner, "LIVE CATALOG", 12) != 0)
                         uiText(fb, tx, my + 140, g_mlwStatusBanner, UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, tw);
                     const int bx = mx + mw - 380, bw = 352;
                     if (dl) {

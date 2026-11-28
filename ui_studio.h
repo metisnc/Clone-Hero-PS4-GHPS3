@@ -892,7 +892,9 @@ static void drawStudioStore(uint32_t* fb, const std::vector<SongT>& songs, int c
             uiText(fb, cx + 32, y, "Ready to download", UI_TEXT, UIF_BODY_B);
             y += 50;
         }
-        if (info.statusBanner && info.statusBanner[0])
+        // Les messages d accueil des boutiques (aide en anglais) sont masques ; seuls les messages d action restent
+        if (info.statusBanner && info.statusBanner[0] && !strstr(info.statusBanner, "Press [SQUARE]") &&
+            !strstr(info.statusBanner, "press [SQUARE]"))
             uiText(fb, cx + 32, y, info.statusBanner, UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, cw - 64);
         std::string folder = "/data/GH/" + folderOf(s.artist + " - " + s.name);
         uiText(fb, cx + 32, cy + ch - 140, folder.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, cw - 64);
