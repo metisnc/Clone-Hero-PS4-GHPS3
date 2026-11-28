@@ -88,11 +88,11 @@ static inline std::string& trScratch() {
     return s;
 }
 
-// Fait correspondre "in" au modele "fmt" ; remplit caps avec les valeurs
-static bool trMatch(const char* fmt, const char* in, std::vector<std::string>& caps) {
-    caps.clear();
-    const char* f = fmt;
-    const char* s = in;
+// Fait correspondre "in" au modele "fmt" ; remplit caps avec les valeurs. Avec retour arriere :
+// si le texte qui suit une valeur apparait plusieurs fois ("0-9 (NUMERICAL) (14 SONGS)"), chaque
+// position est essayee jusqu'a ce que la suite du modele corresponde.
+static bool trMatchRec(const char* f, const char* s, std::vector<std::string>& caps, int depth) {
+    if (depth > 12) return false;
     while (*f) {
         int sl = trSpecLen(f);
         if (sl) {
@@ -101,22 +101,23 @@ static bool trMatch(const char* fmt, const char* in, std::vector<std::string>& c
             const char* litEnd = f;
             while (*litEnd && !trSpecLen(litEnd)) { if (litEnd[0] == '%' && litEnd[1] == '%') litEnd += 2; else litEnd++; }
             size_t litLen = (size_t)(litEnd - f);
-            if (litLen == 0) { // specificateur final ou colle a un autre : prend tout / un mot
-                if (*f == 0) { caps.emplace_back(s); return !caps.back().empty() || true; }
-                const char* e = s;
+            if (litLen == 0) {
+                if (*f == 0) { caps.emplace_back(s); return true; } // valeur finale : tout le reste
+                const char* e = s;                                     // deux valeurs collees : un mot
                 while (*e && *e != ' ') e++;
                 caps.emplace_back(s, e - s);
                 s = e;
                 continue;
             }
             std::string lit(f, litLen);
-            // "%%" du modele -> "%" dans le texte
             for (size_t k = lit.find("%%"); k != std::string::npos; k = lit.find("%%", k + 1)) lit.erase(k, 1);
-            const char* hit = strstr(s, lit.c_str());
-            if (!hit) return false;
-            caps.emplace_back(s, hit - s);
-            s = hit + lit.size();
-            f = litEnd;
+            for (const char* hit = strstr(s, lit.c_str()); hit; hit = strstr(hit + 1, lit.c_str())) {
+                size_t mark = caps.size();
+                caps.emplace_back(s, hit - s);
+                if (trMatchRec(litEnd, hit + lit.size(), caps, depth + 1)) return true;
+                caps.resize(mark);
+            }
+            return false;
         } else if (f[0] == '%' && f[1] == '%') {
             if (*s != '%') return false;
             s++; f += 2;
@@ -126,6 +127,11 @@ static bool trMatch(const char* fmt, const char* in, std::vector<std::string>& c
         }
     }
     return *s == 0;
+}
+
+static bool trMatch(const char* fmt, const char* in, std::vector<std::string>& caps) {
+    caps.clear();
+    return trMatchRec(fmt, in, caps, 0);
 }
 
 static const char* trApply(const char* frFmt, const std::vector<std::string>& caps) {
