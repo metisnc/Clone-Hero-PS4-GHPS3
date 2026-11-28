@@ -28,6 +28,11 @@ jobs:
           curl -fsSL "$POOL$DEB" -o /tmp/libssl1.1.deb
           sudo dpkg -i /tmp/libssl1.1.deb
 
+      - name: Test translator (lang.h)
+        run: |
+          g++ -std=c++17 -I. tools/lang_test.cpp -o /tmp/lang_test
+          /tmp/lang_test
+
       - name: Cache OpenOrbis toolchain
         id: oo-cache
         uses: actions/cache@v4
