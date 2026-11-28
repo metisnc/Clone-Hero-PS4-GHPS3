@@ -5147,6 +5147,7 @@ static void* audioThread(void*) {
                 if (gh.frets & 0x08) b |= ORBIS_PAD_BUTTON_L1;
                 if (gh.frets & 0x10) b |= ORBIS_PAD_BUTTON_R1;
                 if (gh.buttons & GH_BTN_SELECT) b |= ORBIS_PAD_BUTTON_SQUARE;
+                if (gh.buttons & GH_BTN_PS)     b |= ORBIS_PAD_BUTTON_R2; // tri des morceaux, recherche
             }
             // Star Power : bouton Select ou guitare levee (front montant uniquement)
             static bool s_ghPrevSp = false;
@@ -8654,7 +8655,7 @@ int main() {
                 if ((pressed & ORBIS_PAD_BUTTON_DOWN) || stickY > 0) {
                     selectedDiff = (selectedDiff + 1) % 4;
                 }
-                if (pressed & ORBIS_PAD_BUTTON_L2) {
+                if (pressed & (ORBIS_PAD_BUTTON_L2 | ORBIS_PAD_BUTTON_TRIANGLE)) { // L2 ou jaune (guitare)
                     g_tapMode.store(!g_tapMode.load());
                 }
                 if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
@@ -9624,7 +9625,7 @@ int main() {
                 drawTextHD(fb, mx + 464, my + mh - 52, "BACK TO SETLIST", C(248, 113, 113), false);
 
                 drawTextHDRight(fb, mx + mw - 48, my + mh - 52,
-                                g_tapMode.load() ? "[L2] TAP: ON" : "[L2] STRUM", g_themeTrimPrimary, false);
+                                g_tapMode.load() ? "[L2/TRIANGLE] TAP: ON" : "[L2/TRIANGLE] STRUM", g_themeTrimPrimary, false);
             }
 
             flip();
@@ -10344,7 +10345,7 @@ int main() {
                 bool fc = (g.notesHit > 0 && g.misses == 0 && g.overstrums == 0);
                 drawTextHDCentered(fb, W / 2, by + 26, fc ? "FULL COMBO! CROWD GOES WILD!" : "SONG COMPLETE!", C(253, 224, 71), true, bannerW - 48);
                 drawTextHDCentered(fb, W / 2, by + 92, "STADIUM OVATION  •  PREPARING GIG SUMMARY...", C(241, 245, 249), false, bannerW - 48);
-                drawTextHDCentered(fb, W / 2, by + 126, "PRESS CROSS (X) TO CONTINUE", g_themeTrimPrimary, false, bannerW - 48);
+                drawTextHDCentered(fb, W / 2, by + 126, "PRESS [X] TO CONTINUE", g_themeTrimPrimary, false, bannerW - 48);
             }
 
             // R1 Skip Intro Prompt (When > 3.0s until next note)

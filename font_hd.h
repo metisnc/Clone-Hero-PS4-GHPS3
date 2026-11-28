@@ -626,12 +626,13 @@ static const uint32_t g_hdGemCols[5] = { 0xff16c42e, 0xffe41e2a, 0xfff5d00c, 0xf
 
 struct HdHintSeg { char text[96]; int gem; }; // gem = -1 : texte, 0..4 : pastille de frette
 
-// Renvoie 0..4 pour une frette, 10 "STRUM", 11 "START", 12 "SELECT", -1 si inconnu
+// Renvoie 0..4 pour une frette, 10 "STRUM", 11 "START", 12 "SELECT", 13 "PS", -1 si inconnu
 static inline int hdHintKey(const char* w, int n) {
     struct K { const char* k; int v; };
     static const K keys[] = {
         {"X", 0}, {"O", 1}, {"TRIANGLE", 2}, {"L1", 3}, {"R1", 4},
-        {"SQUARE", 12}, {"OPTIONS", 11}, {"UP/DOWN", 10},
+        {"CROSS", 0}, {"CIRCLE", 1},
+        {"SQUARE", 12}, {"OPTIONS", 11}, {"UP/DOWN", 10}, {"R2", 13},
     };
     for (const K& k : keys)
         if ((int)strlen(k.k) == n && strncmp(k.k, w, n) == 0) return k.v;
@@ -661,9 +662,17 @@ static inline void hdHintAddKey(HdHintSeg* segs, int& count, int maxSegs, int ke
         segs[count].text[0] = 0;
         count++;
     } else {
-        const char* label = key == 10 ? "STRUM" : key == 11 ? "START" : "SELECT";
+        const char* label = key == 10 ? "STRUM" : key == 11 ? "START" : key == 13 ? "PS" : "SELECT";
         hdHintAddText(segs, count, maxSegs, label, (int)strlen(label));
     }
+}
+
+// Touches de manette qui n'existent pas sur la guitare : masquees dans les aides
+static inline bool hdHintPadOnly(const char* w, int n) {
+    static const char* pad[] = { "L2", "TOUCHPAD", "Touchpad", "TOUCH", "L3", "R3" };
+    for (const char* k : pad)
+        if ((int)strlen(k) == n && strncmp(k, w, n) == 0) return true;
+    return false;
 }
 
 // Decoupe la chaine ; renvoie false si elle ne contient aucune touche reconnue
@@ -677,53 +686,52 @@ static inline bool hdBuildHint(const char* str, HdHintSeg* segs, int& count, int
         if (!open || !close) { hdHintAddText(segs, count, maxSegs, p, (int)strlen(p)); break; }
         hdHintAddText(segs, count, maxSegs, p, (int)(open - p));
 
-        // Le crochet contient-il au moins une touche ?
-        bool bracketHasKey = false;
-        for (const char* w = open + 1; w < close; ) {
-            while (w < close && *w == ' ') w++;
-            const char* e = w;
-            while (e < close && *e != ' ') e++;
-            if (hdHintKey(w, (int)(e - w)) >= 0) bracketHasKey = true;
-            for (const char* s = w; s < e; ) {           // morceaux separes par '/'
-                const char* se = s;
-                while (se < e && *se != '/') se++;
-                if (hdHintKey(s, (int)(se - s)) >= 0) bracketHasKey = true;
-                s = (se < e) ? se + 1 : e;
+        // Jetons : mots, separateurs '/' et espaces ("UP/DOWN" et "UP / DOWN" = un seul jeton)
+        struct Tok { int kind; const char* s; int n; int key; bool padOnly; }; // kind 0 mot, 1 '/', 2 espace
+        Tok toks[48];
+        int nt = 0;
+        for (const char* w = open + 1; w < close && nt < 48; ) {
+            if (*w == ' ') { toks[nt++] = {2, w, 1, -1, false}; w++; continue; }
+            if (*w == '/') { toks[nt++] = {1, w, 1, -1, false}; w++; continue; }
+            if (strncmp(w, "UP/DOWN", 7) == 0 || strncmp(w, "UP / DOWN", 9) == 0) {
+                int n = (w[2] == '/') ? 7 : 9;
+                toks[nt++] = {0, w, n, 10, false};
+                w += n;
+                continue;
             }
+            const char* e = w;
+            while (e < close && *e != ' ' && *e != '/') e++;
+            int n = (int)(e - w);
+            toks[nt++] = {0, w, n, hdHintKey(w, n), hdHintPadOnly(w, n)};
             w = e;
         }
+        bool bracketHasKey = false;
+        for (int i = 0; i < nt; i++) if (toks[i].kind == 0 && toks[i].key >= 0) bracketHasKey = true;
+
         if (!bracketHasKey) {
             hdHintAddText(segs, count, maxSegs, open, (int)(close - open + 1));
         } else {
             anyKey = true;
-            for (const char* w = open + 1; w < close; ) {
-                if (*w == ' ') { hdHintAddText(segs, count, maxSegs, " ", 1); w++; continue; }
-                const char* e = w;
-                while (e < close && *e != ' ') e++;
-                int whole = hdHintKey(w, (int)(e - w));
-                if (whole >= 0) {
-                    hdHintAddKey(segs, count, maxSegs, whole);
-                } else {
-                    // "L1/R1" -> deux pastilles ; sinon le mot reste du texte
-                    bool allKnown = true;
-                    for (const char* s = w; s < e; ) {
-                        const char* se = s;
-                        while (se < e && *se != '/') se++;
-                        if (hdHintKey(s, (int)(se - s)) < 0) allKnown = false;
-                        s = (se < e) ? se + 1 : e;
-                    }
-                    if (allKnown && memchr(w, '/', e - w)) {
-                        for (const char* s = w; s < e; ) {
-                            const char* se = s;
-                            while (se < e && *se != '/') se++;
-                            hdHintAddKey(segs, count, maxSegs, hdHintKey(s, (int)(se - s)));
-                            s = (se < e) ? se + 1 : e;
-                        }
-                    } else {
-                        hdHintAddText(segs, count, maxSegs, w, (int)(e - w));
-                    }
+            auto isKeyish = [&](int i) { return i >= 0 && i < nt && toks[i].kind == 0 && (toks[i].key >= 0 || toks[i].padOnly); };
+            auto prevWord = [&](int i) { for (int j = i - 1; j >= 0; j--) if (toks[j].kind != 2) return j; return -1; };
+            auto nextWord = [&](int i) { for (int j = i + 1; j < nt; j++) if (toks[j].kind != 2) return j; return nt; };
+            bool lastWasSpace = true; // pas d'espace en tete de crochet
+            for (int i = 0; i < nt; i++) {
+                const Tok& t = toks[i];
+                if (t.kind == 0) {
+                    if (t.padOnly) continue;
+                    if (t.key >= 0) hdHintAddKey(segs, count, maxSegs, t.key);
+                    else hdHintAddText(segs, count, maxSegs, t.s, t.n);
+                    lastWasSpace = false;
+                } else if (t.kind == 1) {
+                    // '/' garde seulement entre deux mots ordinaires
+                    if (isKeyish(prevWord(i)) || isKeyish(nextWord(i))) continue;
+                    hdHintAddText(segs, count, maxSegs, "/", 1);
+                    lastWasSpace = false;
+                } else if (!lastWasSpace) {
+                    hdHintAddText(segs, count, maxSegs, " ", 1);
+                    lastWasSpace = true;
                 }
-                w = e;
             }
         }
         p = close + 1;
