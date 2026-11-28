@@ -1,0 +1,71 @@
+name: Build PKG
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      OO_VERSION: v0.5.4
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install host packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lld llvm python3 curl unzip
+          clang --version
+
+      - name: Cache OpenOrbis toolchain
+        id: oo-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/OpenOrbis
+          key: openorbis-${{ env.OO_VERSION }}
+
+      - name: Download OpenOrbis toolchain
+        if: steps.oo-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/OpenOrbis
+          curl -fsSL "https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/${OO_VERSION}/toolchain-llvm-18.tar.gz" -o /tmp/oo.tar.gz
+          tar -xzf /tmp/oo.tar.gz -C ~/OpenOrbis
+
+      - name: Locate toolchain
+        run: |
+          FSELF="$(find ~/OpenOrbis -type f -name create-fself -path '*linux*' | head -n 1)"
+          [ -n "$FSELF" ] || { echo "create-fself not found"; find ~/OpenOrbis -maxdepth 3; exit 1; }
+          TC="$(cd "$(dirname "$FSELF")/../.." && pwd)"
+          echo "OO_PS4_TOOLCHAIN=$TC" >> "$GITHUB_ENV"
+          chmod +x "$TC"/bin/linux/* || true
+          ls "$TC"
+
+      - name: Cache third-party decoder sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            opus-1.4
+            bearssl-0.6
+            openh264-2.4.1
+            stb_vorbis.c
+            dr_mp3.h
+            dr_flac.h
+            dr_wav.h
+          key: decoders-${{ hashFiles('build_pkg.sh') }}
+
+      - name: Build PKG
+        run: |
+          chmod +x build_pkg.sh
+          ./build_pkg.sh
+
+      - name: Upload PKG
+        uses: actions/upload-artifact@v4
+        with:
+          name: clone-hero-ps4-${{ github.sha }}
+          path: hero_v*.pkg
+          if-no-files-found: error
