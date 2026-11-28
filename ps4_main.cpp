@@ -4785,6 +4785,18 @@ static std::atomic<uint64_t> g_audioTicks{0};
 static std::atomic<int64_t> g_seekRequestFrame{-999999999LL};
 static std::atomic<int> g_held{0}, g_calibMs{0};
 static std::atomic<bool> g_ghStarPowerRequest{false}; // Star Power demande par la guitare USB (Select / tilt)
+
+// ---- Assistant de calibrage de latence : metronome genere par le thread audio + strums horodates ----
+// Les strums sont horodates exactement comme en jeu (songTime() sans calib_ms) : l'ecart moyen
+// avec les clics donne directement la valeur de calib_ms a appliquer.
+static const int     CALIB_BPM = 100, CALIB_COUNTIN = 4, CALIB_MEASURED = 16;
+static const int     CALIB_TOTAL = CALIB_COUNTIN + CALIB_MEASURED;
+static const int64_t CALIB_FIRST_FRAME = 48000;               // premier clic 1 s apres le lancement
+static const int64_t CALIB_PERIOD = 48000LL * 60 / CALIB_BPM;  // 28800 trames entre deux clics
+static std::atomic<bool>    g_calibAudioActive{false};
+static std::atomic<int64_t> g_calibFrame{0};
+static std::atomic<int>     g_calibHitCount{0};
+static double               g_calibHits[64];
 static std::atomic<int> g_uiPressed{0};
 static std::atomic<int> g_stickYDelta{0};
 static std::atomic<int> g_stickXDelta{0};
@@ -4823,6 +4835,10 @@ static void saveUserSettings() {
     for (int i = 0; i < 6; i++) {
         fprintf(f, "lane_mask_%d=%d\n", i, g_laneMasks[i].load());
     }
+    // Calibrage du tilt de la guitare USB (-1 = repos appris a la connexion)
+    fprintf(f, "gh_tilt_rest=%d\n", g_ghCfg.tiltRest);
+    fprintf(f, "gh_tilt_dir=%d\n", g_ghCfg.tiltDirection);
+    fprintf(f, "gh_tilt_thr=%d\n", g_ghCfg.tiltThreshold);
     fclose(f);
 }
 
@@ -4844,6 +4860,9 @@ static void loadUserSettings() {
         else if (k == "random_highway") g_randomHighwayEachSong = (val != 0);
         else if (k == "tap_mode") g_tapMode.store(val != 0);
         else if (k == "calib_ms") g_calibMs.store(std::clamp(val, -250, 250));
+        else if (k == "gh_tilt_rest") g_ghCfg.tiltRest = std::clamp(val, -1, 1023);
+        else if (k == "gh_tilt_dir") g_ghCfg.tiltDirection = std::clamp(val, -1, 1);
+        else if (k == "gh_tilt_thr") g_ghCfg.tiltThreshold = std::clamp(val, 5, 500);
         else if (k == "ctrl_preset") controllerPreset = std::clamp(val, 0, NUM_CTRL_PRESETS - 1);
         else if (k == "song_sort_mode") g_songSortMode = std::clamp(val, 0, 3);
         else if (k == "theme_preset") g_themePresetIdx = std::clamp(val, 0, NUM_THEME_PRESETS - 1);
@@ -5023,6 +5042,30 @@ static void* audioThread(void*) {
             g_submitted.store(pos + GRAIN);
         }
 
+        // Assistant de calibrage : clics de metronome places a l'echantillon pres
+        if (g_calibAudioActive.load()) {
+            if (outPtr == silence) {
+                memset(pcmBuf, 0, sizeof(pcmBuf));
+                outPtr = pcmBuf;
+            }
+            const int64_t base = g_calibFrame.load();
+            const int clickLen = RATE * 35 / 1000;
+            for (int f = 0; f < GRAIN; f++) {
+                int64_t rel = base + f - CALIB_FIRST_FRAME;
+                if (rel < 0) continue;
+                int64_t k = rel / CALIB_PERIOD;
+                if (k >= CALIB_TOTAL) break;
+                int ph = (int)(rel % CALIB_PERIOD);
+                if (ph >= clickLen) continue;
+                float ts = (float)ph / (float)RATE;
+                float freq = (k % 4 == 0) ? 1760.0f : 1320.0f; // temps fort plus aigu
+                int s = (int)(sinf(6.2831853f * freq * ts) * expf(-ts * 90.0f) * 15000.0f);
+                outPtr[f * 2]     = (short)std::clamp((int)outPtr[f * 2] + s, -32768, 32767);
+                outPtr[f * 2 + 1] = (short)std::clamp((int)outPtr[f * 2 + 1] + s, -32768, 32767);
+            }
+            g_calibFrame.store(base + GRAIN);
+        }
+
         // Mix active Guitar Hero Fretboard Flub Sound into 48kHz output buffer
         if (activeFlubPos < FLUB_FRAMES) {
             if (outPtr == silence) {
@@ -5136,6 +5179,16 @@ static void* audioThread(void*) {
 
         if (pressed != 0) {
             g_uiPressed.fetch_or(pressed);
+        }
+
+        // Assistant de calibrage : horodatage des strums (meme formule que songTime(), sans calib_ms)
+        if (g_calibAudioActive.load() &&
+            (pressed & (ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN | ORBIS_PAD_BUTTON_CROSS))) {
+            int n = g_calibHitCount.load();
+            if (n < 64) {
+                g_calibHits[n] = (double)(g_calibFrame.load() - 2 * GRAIN) / RATE - HW_AUDIO_LATENCY_SEC;
+                g_calibHitCount.store(n + 1);
+            }
         }
 
         static int s_stickDebounceY = 0;
@@ -5409,6 +5462,218 @@ static void drawWallpaperPhotoPreview(uint32_t* fb, int px, int py, int pw, int 
 
 
 // ---------------------------------------------------------------- Main Application Loop
+// ---------------------------------------------------------------- Assistants de calibrage (Settings > Audio & Calibration)
+enum {
+    CALIB_NONE = 0,
+    CALIB_AUDIO_RUN, CALIB_AUDIO_RESULT,
+    CALIB_TILT_REST, CALIB_TILT_UP, CALIB_TILT_RESULT
+};
+static int   g_calibWizard = CALIB_NONE;
+static int   g_calibResultMs = 0, g_calibSpreadMs = 0, g_calibValid = 0;
+static float g_tiltSmooth = -1.0f;
+static int   g_tiltCapturedRest = 0;
+static const char* g_calibMsg = "";
+
+static void calibAudioStart() {
+    g_calibAudioActive.store(false);
+    g_calibHitCount.store(0);
+    g_calibFrame.store(0);
+    g_calibAudioActive.store(true);
+    g_calibWizard = CALIB_AUDIO_RUN;
+}
+
+static void calibAudioFinish() {
+    g_calibAudioActive.store(false);
+    const double period = (double)CALIB_PERIOD / RATE;
+    const double t0 = (double)CALIB_FIRST_FRAME / RATE;
+    bool used[CALIB_TOTAL] = {false};
+    std::vector<double> offs;
+    int n = std::min(g_calibHitCount.load(), 64);
+    for (int i = 0; i < n; i++) {
+        double raw = g_calibHits[i];
+        int k = (int)std::floor((raw - t0) / period + 0.5);
+        if (k < CALIB_COUNTIN || k >= CALIB_TOTAL || used[k]) continue; // decompte ignore, 1 strum par clic
+        double off = raw - (t0 + k * period);
+        if (std::fabs(off) > 0.25) continue;
+        used[k] = true;
+        offs.push_back(off);
+    }
+    g_calibValid = (int)offs.size();
+    if (g_calibValid >= 8) {
+        std::sort(offs.begin(), offs.end());
+        double med = offs[offs.size() / 2];
+        std::vector<double> dev;
+        for (double o : offs) dev.push_back(std::fabs(o - med));
+        std::sort(dev.begin(), dev.end());
+        g_calibResultMs = (int)std::lround(med * 1000.0);
+        g_calibSpreadMs = (int)std::lround(dev[dev.size() / 2] * 1000.0);
+    }
+    g_calibWizard = CALIB_AUDIO_RESULT;
+}
+
+static void calibWizardInput(int pressed) {
+    switch (g_calibWizard) {
+    case CALIB_AUDIO_RUN:
+        if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+            g_calibAudioActive.store(false);
+            g_calibWizard = CALIB_NONE;
+        } else if (g_calibFrame.load() > CALIB_FIRST_FRAME + CALIB_TOTAL * CALIB_PERIOD + RATE / 2) {
+            calibAudioFinish();
+        }
+        break;
+    case CALIB_AUDIO_RESULT:
+        if ((pressed & ORBIS_PAD_BUTTON_CROSS) && g_calibValid >= 8) {
+            g_calibMs.store(std::clamp(g_calibResultMs, -250, 250));
+            saveUserSettings();
+            g_calibWizard = CALIB_NONE;
+        } else if (pressed & ORBIS_PAD_BUTTON_TRIANGLE) {
+            calibAudioStart();
+        } else if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+            g_calibWizard = CALIB_NONE;
+        }
+        break;
+    case CALIB_TILT_REST:
+        if (pressed & ORBIS_PAD_BUTTON_CIRCLE) g_calibWizard = CALIB_NONE;
+        else if ((pressed & ORBIS_PAD_BUTTON_CROSS) && g_ghConnected.load() && g_tiltSmooth >= 0.0f) {
+            g_tiltCapturedRest = (int)std::lround(g_tiltSmooth);
+            g_calibMsg = "";
+            g_calibWizard = CALIB_TILT_UP;
+        }
+        break;
+    case CALIB_TILT_UP:
+        if (pressed & ORBIS_PAD_BUTTON_CIRCLE) g_calibWizard = CALIB_NONE;
+        else if ((pressed & ORBIS_PAD_BUTTON_CROSS) && g_ghConnected.load()) {
+            int up = (int)std::lround(g_tiltSmooth);
+            int d = up - g_tiltCapturedRest;
+            if (std::abs(d) < 20) {
+                g_calibMsg = "MOVEMENT TOO SMALL - RAISE THE NECK HIGHER AND PRESS GREEN AGAIN";
+            } else {
+                g_ghCfg.tiltRest = g_tiltCapturedRest;
+                g_ghCfg.tiltDirection = (d > 0) ? 1 : -1;
+                g_ghCfg.tiltThreshold = std::max(15, std::abs(d) / 2);
+                g_ghTiltRest.store(g_tiltCapturedRest);
+                saveUserSettings();
+                g_calibMsg = "";
+                g_calibWizard = CALIB_TILT_RESULT;
+            }
+        }
+        break;
+    case CALIB_TILT_RESULT:
+        if (pressed & (ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_CIRCLE)) g_calibWizard = CALIB_NONE;
+        break;
+    default:
+        break;
+    }
+}
+
+static void drawCalibWizard(uint32_t* fb) {
+    if (g_calibWizard == CALIB_NONE) return;
+    if (g_ghConnected.load()) {
+        float raw = (float)g_ghTiltRaw.load();
+        g_tiltSmooth = (g_tiltSmooth < 0.0f) ? raw : g_tiltSmooth * 0.85f + raw * 0.15f;
+    }
+
+    rectAlpha(fb, 0, 0, W, H, C(3, 8, 18), 210);
+    const int mw = 1180, mh = 600, mx = (W - mw) / 2, my = (H - mh) / 2;
+    borderRect(fb, mx, my, mw, mh, 3, C(10, 20, 36), C(253, 224, 71));
+    const uint32_t white = C(255, 255, 255), soft = C(186, 200, 218), green = C(52, 211, 153),
+                   yellow = C(253, 224, 71), red = C(248, 113, 113);
+    char buf[200];
+
+    if (g_calibWizard == CALIB_AUDIO_RUN || g_calibWizard == CALIB_AUDIO_RESULT) {
+        drawTextHDCentered(fb, W / 2, my + 30, "AUDIO / VIDEO LATENCY CALIBRATION", yellow, true, mw - 60);
+    } else {
+        drawTextHDCentered(fb, W / 2, my + 30, "USB GUITAR TILT CALIBRATION", yellow, true, mw - 60);
+    }
+
+    if (g_calibWizard == CALIB_AUDIO_RUN) {
+        int64_t fr = g_calibFrame.load();
+        int64_t rel = fr - CALIB_FIRST_FRAME;
+        int k = rel < 0 ? -1 : (int)(rel / CALIB_PERIOD);
+        bool flash = rel >= 0 && (rel % CALIB_PERIOD) < RATE / 8 && k < CALIB_TOTAL;
+        if (k < 0) snprintf(buf, sizeof buf, "GET READY...");
+        else if (k < CALIB_COUNTIN) snprintf(buf, sizeof buf, "COUNT-IN  %d / %d  -  JUST LISTEN", k + 1, CALIB_COUNTIN);
+        else if (k < CALIB_TOTAL) snprintf(buf, sizeof buf, "STRUM ON EVERY CLICK  %d / %d", k - CALIB_COUNTIN + 1, CALIB_MEASURED);
+        else snprintf(buf, sizeof buf, "ANALYSING...");
+        drawTextHDCentered(fb, W / 2, my + 130, buf, white, true, mw - 60);
+
+        for (int i = 0; i < 4; i++) {
+            bool on = (k >= 0 && k < CALIB_TOTAL && (k % 4) == i);
+            uint32_t c = on ? (flash ? yellow : C(120, 110, 40)) : C(40, 56, 80);
+            int size = (i == 0) ? 90 : 70;
+            rect(fb, W / 2 - 230 + i * 130 + (90 - size) / 2, my + 240 + (90 - size) / 2, size, size, c);
+        }
+        snprintf(buf, sizeof buf, "STRUMS DETECTED: %d", g_calibHitCount.load());
+        drawTextHDCentered(fb, W / 2, my + 380, buf, soft, false, mw - 60);
+        drawTextHDCentered(fb, W / 2, my + 440,
+                           "STRUM (OR PRESS X) EXACTLY ON EACH CLICK - FOLLOW YOUR EARS, NOT THE SQUARES",
+                           soft, false, mw - 60);
+        drawTextHDCentered(fb, W / 2, my + mh - 56, "[O] CANCEL", yellow, false, mw - 60);
+    } else if (g_calibWizard == CALIB_AUDIO_RESULT) {
+        if (g_calibValid >= 8) {
+            snprintf(buf, sizeof buf, "MEASURED OFFSET:  %+d ms", g_calibResultMs);
+            drawTextHDCentered(fb, W / 2, my + 140, buf, white, true, mw - 60);
+            const char* q = g_calibSpreadMs <= 15 ? "EXCELLENT - VERY STEADY"
+                          : g_calibSpreadMs <= 30 ? "GOOD"
+                                                  : "UNSTEADY - CONSIDER RETRYING";
+            snprintf(buf, sizeof buf, "CONSISTENCY: +/- %d ms  (%d / %d BEATS USED)  -  %s",
+                     g_calibSpreadMs, g_calibValid, CALIB_MEASURED, q);
+            drawTextHDCentered(fb, W / 2, my + 240, buf, g_calibSpreadMs <= 30 ? green : red, false, mw - 60);
+            snprintf(buf, sizeof buf, "CURRENT SETTING: %+d ms", g_calibMs.load());
+            drawTextHDCentered(fb, W / 2, my + 300, buf, soft, false, mw - 60);
+            if (std::abs(g_calibResultMs) > 250)
+                drawTextHDCentered(fb, W / 2, my + 360, "OUTSIDE THE +/-250 ms RANGE: IT WILL BE CLAMPED. CHECK YOUR TV GAME MODE.",
+                                   red, false, mw - 60);
+            drawTextHDCentered(fb, W / 2, my + mh - 56, "[X] APPLY     [TRIANGLE] RETRY     [O] CANCEL", yellow, false, mw - 60);
+        } else {
+            snprintf(buf, sizeof buf, "NOT ENOUGH STRUMS ON THE BEAT (%d / %d)", g_calibValid, CALIB_MEASURED);
+            drawTextHDCentered(fb, W / 2, my + 160, buf, red, true, mw - 60);
+            drawTextHDCentered(fb, W / 2, my + 260, "STRUM ONCE ON EVERY CLICK AFTER THE 4-CLICK COUNT-IN.", soft, false, mw - 60);
+            drawTextHDCentered(fb, W / 2, my + mh - 56, "[TRIANGLE] RETRY     [O] CANCEL", yellow, false, mw - 60);
+        }
+    } else {
+        // --- Tilt ---
+        if (!g_ghConnected.load()) {
+            drawTextHDCentered(fb, W / 2, my + 180, "USB GUITAR NOT DETECTED", red, true, mw - 60);
+            drawTextHDCentered(fb, W / 2, my + 270, "PLUG IN THE GUITAR HERO DONGLE AND TURN THE GUITAR ON.", soft, false, mw - 60);
+            drawTextHDCentered(fb, W / 2, my + mh - 56, "[O] CLOSE", yellow, false, mw - 60);
+            return;
+        }
+        if (g_calibWizard == CALIB_TILT_REST) {
+            drawTextHDCentered(fb, W / 2, my + 120, "STEP 1 / 2: HOLD THE GUITAR IN YOUR NORMAL PLAYING POSITION", white, false, mw - 60);
+            drawTextHDCentered(fb, W / 2, my + 170, "THEN PRESS GREEN (OR X)", soft, false, mw - 60);
+        } else if (g_calibWizard == CALIB_TILT_UP) {
+            drawTextHDCentered(fb, W / 2, my + 120, "STEP 2 / 2: RAISE THE NECK AS YOU WOULD FOR STAR POWER", white, false, mw - 60);
+            drawTextHDCentered(fb, W / 2, my + 170, "KEEP IT UP AND PRESS GREEN (OR X)", soft, false, mw - 60);
+        } else {
+            snprintf(buf, sizeof buf, "TILT CALIBRATED  (REST %d, TRIGGER AT %s%d)", g_ghCfg.tiltRest,
+                     g_ghCfg.tiltDirection > 0 ? "+" : "-", g_ghCfg.tiltThreshold);
+            drawTextHDCentered(fb, W / 2, my + 120, buf, green, false, mw - 60);
+            drawTextHDCentered(fb, W / 2, my + 170, "TRY IT: RAISE THE NECK AND WATCH THE INDICATOR BELOW", soft, false, mw - 60);
+        }
+
+        // Jauge du capteur (plage typique 300..700)
+        const int gx = mx + 120, gy = my + 260, gw = mw - 240, gh = 40;
+        borderRect(fb, gx, gy, gw, gh, 2, C(16, 28, 48), C(60, 80, 110));
+        auto toX = [&](float v) { return gx + (int)std::clamp((v - 300.0f) / 400.0f * gw, 0.0f, (float)gw); };
+        if (g_calibWizard != CALIB_TILT_REST)
+            rect(fb, toX((float)(g_calibWizard == CALIB_TILT_UP ? g_tiltCapturedRest : g_ghCfg.tiltRest)) - 2, gy - 10, 4, gh + 20, soft);
+        rect(fb, toX(g_tiltSmooth) - 6, gy + 4, 12, gh - 8, yellow);
+        snprintf(buf, sizeof buf, "SENSOR: %d", (int)std::lround(g_tiltSmooth));
+        drawTextHDCentered(fb, W / 2, gy + 60, buf, soft, false, mw - 60);
+
+        if (g_calibWizard == CALIB_TILT_RESULT) {
+            bool tilted = ghGuitarRead().tilted;
+            drawTextHDCentered(fb, W / 2, my + 400, tilted ? "STAR POWER TILT: ON" : "STAR POWER TILT: OFF",
+                               tilted ? green : soft, true, mw - 60);
+            drawTextHDCentered(fb, W / 2, my + mh - 56, "[X] / [O] DONE", yellow, false, mw - 60);
+        } else {
+            if (g_calibMsg[0]) drawTextHDCentered(fb, W / 2, my + 400, g_calibMsg, red, false, mw - 60);
+            drawTextHDCentered(fb, W / 2, my + mh - 56, "[GREEN / X] CONFIRM     [O] CANCEL", yellow, false, mw - 60);
+        }
+    }
+}
+
 int main() {
     OrbisUserServiceInitializeParams up; up.priority = ORBIS_KERNEL_PRIO_FIFO_LOWEST;
     sceUserServiceInitialize(&up);
@@ -5621,7 +5886,7 @@ int main() {
                 ensureMenuBackdropVideoOpen(false);
             }
 
-            const int subMenuCounts[6] = { 6, 6, 4, 5, 11, 0 };
+            const int subMenuCounts[6] = { 6, 6, 4, 7, 11, 0 };
             int curSubMenuRows = subMenuCounts[g_settingsSubMenu];
             int totalBgDropdownItems = getBackgroundDropdownCount();
 
@@ -5637,8 +5902,12 @@ int main() {
                 }
             }
 
+            // Modal C: assistants de calibrage (latence audio/video, tilt guitare USB)
+            if (g_calibWizard != CALIB_NONE) {
+                calibWizardInput(pressed);
+            }
             // Modal 0: Interactive Background MP4 Fullscreen Viewer & Deletion Studio
-            if (g_videoViewerOpen && !allAvailableVideos.empty()) {
+            else if (g_videoViewerOpen && !allAvailableVideos.empty()) {
                 const std::string& curVidPath = allAvailableVideos[g_videoViewerIdx];
                 if (g_videoViewerConfirmDelete) {
                     if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
@@ -6025,6 +6294,14 @@ int main() {
                             snprintf(scanBannerText, sizeof(scanBannerText), "RESCANNED /DATA/GH: %d SONGS & %d USER MP4S!",
                                      (int)catalog.size(), (int)g_userBgMp4Paths.size());
                         }
+                    } else if (settingsCursor == 5) { // 6. Assistant de latence (metronome)
+                        if (pressed & ORBIS_PAD_BUTTON_CROSS) calibAudioStart();
+                    } else if (settingsCursor == 6) { // 7. Calibrage du tilt guitare USB
+                        if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+                            g_tiltSmooth = -1.0f;
+                            g_calibMsg = "";
+                            g_calibWizard = CALIB_TILT_REST;
+                        }
                     }
                 }
                 // ------------------------------------------------------------
@@ -6360,13 +6637,15 @@ int main() {
                         }
                     }
                     // TAB 3: AUDIO & CALIBRATION
-                    else if (g_settingsSubMenu == 3 && r < 5) {
-                        const char* audioLabels[5] = {
+                    else if (g_settingsSubMenu == 3 && r < 7) {
+                        const char* audioLabels[7] = {
                             "1. Audio Latency Calibration Offset",
                             "2. Stadium Crowd Cheering Audio (Finale)",
                             "3. Guitar Miss & Overstrum Flub Sound",
                             "4. Flub Audio Audition & Test",
-                            "5. Rescan Songs & User Videos in /data/GH"
+                            "5. Rescan Songs & User Videos in /data/GH",
+                            "6. Auto Latency Calibration (Strum to the Beat)",
+                            "7. USB Guitar Tilt Calibration"
                         };
                         drawTextHD(fb, labelX, textY, audioLabels[r], isSel ? C(255, 255, 255) : C(195, 208, 226), false, 640);
 
@@ -6383,6 +6662,18 @@ int main() {
                             drawTextHDRight(fb, 1334, textY, "[PRESS X TO AUDITION FLUB SFX]", C(250, 204, 21), false, 560);
                         } else if (r == 4) {
                             drawTextHDRight(fb, 1334, textY, "[PRESS X TO RESCAN STORAGE]", g_themeTrimPrimary, false, 560);
+                        } else if (r == 5) {
+                            drawTextHDRight(fb, 1334, textY, "[PRESS X TO START]", C(250, 204, 21), false, 560);
+                        } else if (r == 6) {
+                            char tiltBuf[96];
+                            if (!g_ghConnected.load())
+                                snprintf(tiltBuf, sizeof(tiltBuf), "[NO USB GUITAR]");
+                            else if (g_ghCfg.tiltRest < 0)
+                                snprintf(tiltBuf, sizeof(tiltBuf), "[AUTO - PRESS X TO CALIBRATE]");
+                            else
+                                snprintf(tiltBuf, sizeof(tiltBuf), "[CALIBRATED - PRESS X TO REDO]");
+                            drawTextHDRight(fb, 1334, textY, tiltBuf,
+                                            g_ghConnected.load() ? C(250, 204, 21) : C(148, 163, 184), false, 560);
                         }
                     }
                     // TAB 4: GAMEPLAY & CONTROLS
@@ -6544,6 +6835,8 @@ int main() {
             drawTextHDCentered(fb, W / 2, H - 46,
                                "[L1/R1] TAB   [UP/DOWN] ROW   [LEFT/RIGHT] ADJUST   [X] OPEN DROPDOWN / SELECT   [SQUARE] VIDEO VIEWER & DELETE   [O] BACK",
                                g_themeTrimSecondary, false, 1840);
+
+            drawCalibWizard(fb);
 
             if (scanBannerTimer > 0) {
                 scanBannerTimer--;
