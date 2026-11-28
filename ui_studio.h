@@ -199,29 +199,24 @@ static void uiSongStats(uint32_t* fb, int x, int y, int w, const SongEntry& s) {
 static void drawStudioMainMenu(uint32_t* fb, const std::vector<SongEntry>& catalog, int selectedSong, int cursor) {
     uiPageBackground(fb);
 
-    // En-tete : nom de l'application seul + etat de la guitare
+    // En-tete : nom de l'application + etat de la guitare
     uiText(fb, UI_MARGIN, 84, "Clone Hero", UI_TEXT, UIF_TITLE);
+    uiText(fb, UI_MARGIN + 4, 84 + uiLineHeight(UIF_TITLE), "PS4 GUITAR EDITION", uiAccent(), UIF_SMALL_B);
     uiGuitarStatus(fb, W - UI_MARGIN, 100);
 
-    // Menu : titre + description, seule l'entree selectionnee est surlignee
-    char songsBuf[96];
-    snprintf(songsBuf, sizeof(songsBuf), "%d songs in your library", (int)catalog.size());
+    // Menu : titres seuls, seule l'entree selectionnee est surlignee
     const char* titles[6] = { "Quickplay", "Enchor.us store", "Rhythmverse store",
                               "Animated backgrounds", "Settings", "Quit" };
-    const char* subs[6] = { songsBuf, "Download community charts", "Download from rhythmverse.co",
-                            "Live video backgrounds", "Calibration, language, display",
-                            "Back to the PS4 home screen" };
-    const int menuX = UI_MARGIN - 24, menuY = 250, rowH = 96, menuW = 620;
+    const int menuX = UI_MARGIN - 24, menuY = 250, rowH = 86, menuW = 620;
     for (int i = 0; i < 6; i++) {
         int y = menuY + i * rowH;
         bool sel = (i == cursor);
         if (sel) {
             uiRoundRect(fb, menuX, y, menuW, rowH - 12, 14, UI_SURF_HI);
-            uiRoundRect(fb, menuX, y + 16, 6, rowH - 44, 3, uiAccent());
+            uiRoundRect(fb, menuX, y + 18, 6, rowH - 48, 3, uiAccent());
         }
-        uiText(fb, menuX + 30, y + 10, titles[i], sel ? UI_TEXT : UI_TEXT2, UIF_HEADING, UI_ALIGN_LEFT, menuW - 50);
-        uiText(fb, menuX + 30, y + 12 + uiLineHeight(UIF_HEADING), subs[i], sel ? UI_TEXT2 : UI_TEXT3, UIF_SMALL,
-               UI_ALIGN_LEFT, menuW - 50);
+        uiText(fb, menuX + 30, y + (rowH - 12 - uiLineHeight(UIF_HEADING)) / 2, titles[i], sel ? UI_TEXT : UI_TEXT2,
+               UIF_HEADING, UI_ALIGN_LEFT, menuW - 50);
     }
 
     // Vitrine : morceau selectionne (pochette, titre, artiste, records)
