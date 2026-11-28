@@ -23,6 +23,20 @@ size_t sceLibcHeapSize = (size_t)-1;
 
 int sceSystemServiceHideSplashScreen(void);
 
+// Absente de orbis/_types/libusb.h (seulement declaree) : disposition standard libusb.
+struct libusb_endpoint_descriptor {
+    uint8_t  bLength;
+    uint8_t  bDescriptorType;
+    uint8_t  bEndpointAddress;
+    uint8_t  bmAttributes;
+    uint16_t wMaxPacketSize;
+    uint8_t  bInterval;
+    uint8_t  bRefresh;
+    uint8_t  bSynchAddress;
+    const unsigned char *extra;
+    int      extra_length;
+};
+
 // sceUsbd (API type libusb). Declarees ici avec leurs vraies signatures :
 // orbis/Usbd.h declare certaines d'entre elles en `void f()`.
 int32_t sceUsbdInit(void);
