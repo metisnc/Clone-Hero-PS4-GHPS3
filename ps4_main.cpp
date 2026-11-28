@@ -4863,6 +4863,8 @@ static const int     CALIB_TOTAL = CALIB_COUNTIN + CALIB_MEASURED;
 static const int64_t CALIB_FIRST_FRAME = 48000;               // premier clic 1 s apres le lancement
 static const int64_t CALIB_PERIOD = 48000LL * 60 / CALIB_BPM;  // 28800 trames entre deux clics
 static std::atomic<bool>    g_calibAudioActive{false};
+static std::atomic<bool>    g_calibClicksAudible{true}; // false = assistant video (flashs silencieux)
+static std::atomic<int>     g_videoMs{0};               // avance d'affichage des notes (retard de l'ecran)
 static std::atomic<int64_t> g_calibFrame{0};
 static std::atomic<int>     g_calibHitCount{0};
 static double               g_calibHits[64];
@@ -4885,6 +4887,7 @@ static void saveUserSettings() {
     fprintf(f, "random_highway=%d\n", g_randomHighwayEachSong ? 1 : 0);
     fprintf(f, "tap_mode=%d\n", g_tapMode.load() ? 1 : 0);
     fprintf(f, "calib_ms=%d\n", g_calibMs.load());
+    fprintf(f, "video_ms=%d\n", g_videoMs.load());
     fprintf(f, "ctrl_preset=%d\n", controllerPreset);
     fprintf(f, "song_sort_mode=%d\n", g_songSortMode);
     fprintf(f, "theme_preset=%d\n", g_themePresetIdx);
@@ -4929,6 +4932,7 @@ static void loadUserSettings() {
         else if (k == "random_highway") g_randomHighwayEachSong = (val != 0);
         else if (k == "tap_mode") g_tapMode.store(val != 0);
         else if (k == "calib_ms") g_calibMs.store(std::clamp(val, -250, 250));
+        else if (k == "video_ms") g_videoMs.store(std::clamp(val, -250, 250));
         else if (k == "gh_tilt_rest") g_ghCfg.tiltRest = std::clamp(val, -1, 1023);
         else if (k == "gh_tilt_dir") g_ghCfg.tiltDirection = std::clamp(val, -1, 1);
         else if (k == "gh_tilt_thr") g_ghCfg.tiltThreshold = std::clamp(val, 5, 500);
@@ -5119,7 +5123,8 @@ static void* audioThread(void*) {
             }
             const int64_t base = g_calibFrame.load();
             const int clickLen = RATE * 35 / 1000;
-            for (int f = 0; f < GRAIN; f++) {
+            const bool audible = g_calibClicksAudible.load();
+            for (int f = 0; audible && f < GRAIN; f++) {
                 int64_t rel = base + f - CALIB_FIRST_FRAME;
                 if (rel < 0) continue;
                 int64_t k = rel / CALIB_PERIOD;
@@ -5561,9 +5566,15 @@ static int   g_calibResultMs = 0, g_calibSpreadMs = 0, g_calibValid = 0;
 static float g_tiltSmooth = -1.0f;
 static int   g_tiltCapturedRest = 0;
 static const char* g_calibMsg = "";
+static bool  g_calibVideo = false; // false = calibrage audio (clics), true = calibrage video (flashs)
 
-static void calibAudioStart() {
+// Calibrage audio : on gratte sur des clics -> calib_ms (jugement des notes).
+// Calibrage video : on gratte sur des flashs silencieux -> video_ms (avance d'affichage).
+// Les deux mesurent avec la meme horloge (trames audio generees), voir songTime().
+static void calibAudioStart(bool video = false) {
     g_calibAudioActive.store(false);
+    g_calibVideo = video;
+    g_calibClicksAudible.store(!video);
     g_calibHitCount.store(0);
     g_calibFrame.store(0);
     g_calibAudioActive.store(true);
@@ -5578,7 +5589,8 @@ static void calibAudioFinish() {
     std::vector<double> offs;
     int n = std::min(g_calibHitCount.load(), 64);
     for (int i = 0; i < n; i++) {
-        double raw = g_calibHits[i];
+        // Video : les flashs sont dessines selon l'horloge brute (sans la latence materielle audio)
+        double raw = g_calibHits[i] + (g_calibVideo ? HW_AUDIO_LATENCY_SEC : 0.0);
         int k = (int)std::floor((raw - t0) / period + 0.5);
         if (k < CALIB_COUNTIN || k >= CALIB_TOTAL || used[k]) continue; // decompte ignore, 1 strum par clic
         double off = raw - (t0 + k * period);
@@ -5611,11 +5623,12 @@ static void calibWizardInput(int pressed) {
         break;
     case CALIB_AUDIO_RESULT:
         if ((pressed & ORBIS_PAD_BUTTON_CROSS) && g_calibValid >= 8) {
-            g_calibMs.store(std::clamp(g_calibResultMs, -250, 250));
+            if (g_calibVideo) g_videoMs.store(std::clamp(g_calibResultMs, -250, 250));
+            else g_calibMs.store(std::clamp(g_calibResultMs, -250, 250));
             saveUserSettings();
             g_calibWizard = CALIB_NONE;
         } else if (pressed & ORBIS_PAD_BUTTON_TRIANGLE) {
-            calibAudioStart();
+            calibAudioStart(g_calibVideo);
         } else if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
             g_calibWizard = CALIB_NONE;
         }
@@ -5669,12 +5682,30 @@ static void drawCalibWizard(uint32_t* fb) {
     char buf[200];
 
     if (g_calibWizard == CALIB_AUDIO_RUN || g_calibWizard == CALIB_AUDIO_RESULT) {
-        drawTextHDCentered(fb, W / 2, my + 30, "AUDIO / VIDEO LATENCY CALIBRATION", yellow, true, mw - 60);
+        drawTextHDCentered(fb, W / 2, my + 30, g_calibVideo ? "VIDEO CALIBRATION" : "AUDIO CALIBRATION",
+                           yellow, true, mw - 60);
     } else {
         drawTextHDCentered(fb, W / 2, my + 30, "USB GUITAR TILT CALIBRATION", yellow, true, mw - 60);
     }
 
-    if (g_calibWizard == CALIB_AUDIO_RUN) {
+    if (g_calibWizard == CALIB_AUDIO_RUN && g_calibVideo) {
+        // Flash dessine selon la meme horloge que l'horodatage des strums (trames - 2 grains)
+        int64_t rel = g_calibFrame.load() - 2 * GRAIN - CALIB_FIRST_FRAME;
+        int k = rel < 0 ? -1 : (int)(rel / CALIB_PERIOD);
+        bool flash = rel >= 0 && k < CALIB_TOTAL && (rel % CALIB_PERIOD) < RATE / 10;
+        if (k < 0) snprintf(buf, sizeof buf, "GET READY...");
+        else if (k < CALIB_COUNTIN) snprintf(buf, sizeof buf, "COUNT-IN  %d / %d  -  JUST WATCH", k + 1, CALIB_COUNTIN);
+        else if (k < CALIB_TOTAL) snprintf(buf, sizeof buf, "STRUM ON EVERY FLASH  %d / %d", k - CALIB_COUNTIN + 1, CALIB_MEASURED);
+        else snprintf(buf, sizeof buf, "ANALYSING...");
+        drawTextHDCentered(fb, W / 2, my + 110, buf, white, true, mw - 60);
+        rect(fb, mx + 140, my + 190, mw - 280, 200, flash ? C(255, 255, 255) : C(28, 40, 60));
+        snprintf(buf, sizeof buf, "STRUMS DETECTED: %d", g_calibHitCount.load());
+        drawTextHDCentered(fb, W / 2, my + 420, buf, soft, false, mw - 60);
+        drawTextHDCentered(fb, W / 2, my + 470,
+                           "NO SOUND HERE: STRUM (OR PRESS X) EXACTLY WHEN THE BOX FLASHES WHITE",
+                           soft, false, mw - 60);
+        drawTextHDCentered(fb, W / 2, my + mh - 56, "[O] CANCEL", yellow, false, mw - 60);
+    } else if (g_calibWizard == CALIB_AUDIO_RUN) {
         int64_t fr = g_calibFrame.load();
         int64_t rel = fr - CALIB_FIRST_FRAME;
         int k = rel < 0 ? -1 : (int)(rel / CALIB_PERIOD);
@@ -5700,10 +5731,11 @@ static void drawCalibWizard(uint32_t* fb) {
     } else if (g_calibWizard == CALIB_AUDIO_RESULT) {
         if (g_calibValid >= 8) {
             // Une seule valeur en ms a l'ecran : celle qui sera appliquee (la regularite est en mots)
-            drawTextHDCentered(fb, W / 2, my + 110, "NEW AUDIO LATENCY OFFSET", soft, false, mw - 60);
+            drawTextHDCentered(fb, W / 2, my + 110, g_calibVideo ? "NEW VIDEO OFFSET" : "NEW AUDIO LATENCY OFFSET",
+                               soft, false, mw - 60);
             snprintf(buf, sizeof buf, "%+d ms", std::clamp(g_calibResultMs, -250, 250));
             drawTextHDCentered(fb, W / 2, my + 150, buf, white, true, mw - 60);
-            snprintf(buf, sizeof buf, "(CURRENTLY %+d ms)", g_calibMs.load());
+            snprintf(buf, sizeof buf, "(CURRENTLY %+d ms)", g_calibVideo ? g_videoMs.load() : g_calibMs.load());
             drawTextHDCentered(fb, W / 2, my + 210, buf, soft, false, mw - 60);
             const char* q = g_calibSpreadMs <= 15 ? "YOUR TIMING: EXCELLENT, VERY STEADY"
                           : g_calibSpreadMs <= 30 ? "YOUR TIMING: GOOD"
@@ -5978,7 +6010,7 @@ int main() {
                 ensureMenuBackdropVideoOpen(false);
             }
 
-            const int subMenuCounts[6] = { 6, 6, 4, 7, 11, 0 };
+            const int subMenuCounts[6] = { 6, 6, 4, 8, 11, 0 };
             int curSubMenuRows = subMenuCounts[g_settingsSubMenu];
             int totalBgDropdownItems = getBackgroundDropdownCount();
 
@@ -6394,6 +6426,14 @@ int main() {
                             g_calibMsg = "";
                             g_calibWizard = CALIB_TILT_REST;
                         }
+                    } else if (settingsCursor == 7) { // 8. Decalage video : X = assistant, gauche/droite = +/- 5 ms
+                        if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+                            calibAudioStart(true);
+                        } else if ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT)) || stickX != 0) {
+                            int delta = ((pressed & ORBIS_PAD_BUTTON_RIGHT) || stickX > 0) ? 5 : -5;
+                            g_videoMs.store(std::clamp(g_videoMs.load() + delta, -250, 250));
+                            saveUserSettings();
+                        }
                     }
                 }
                 // ------------------------------------------------------------
@@ -6729,15 +6769,16 @@ int main() {
                         }
                     }
                     // TAB 3: AUDIO & CALIBRATION
-                    else if (g_settingsSubMenu == 3 && r < 7) {
-                        const char* audioLabels[7] = {
+                    else if (g_settingsSubMenu == 3 && r < 8) {
+                        const char* audioLabels[8] = {
                             "1. Audio Latency Calibration Offset",
                             "2. Stadium Crowd Cheering Audio (Finale)",
                             "3. Guitar Miss & Overstrum Flub Sound",
                             "4. Flub Audio Audition & Test",
                             "5. Rescan Songs & User Videos in /data/GH",
-                            "6. Auto Latency Calibration (Strum to the Beat)",
-                            "7. USB Guitar Tilt Calibration"
+                            "6. Auto Audio Calibration (Strum to the Clicks)",
+                            "7. USB Guitar Tilt Calibration",
+                            "8. Video Offset (X: Auto Calibration, Strum on Flashes)"
                         };
                         drawTextHD(fb, labelX, textY, audioLabels[r], isSel ? C(255, 255, 255) : C(195, 208, 226), false, 640);
 
@@ -6766,6 +6807,10 @@ int main() {
                                 snprintf(tiltBuf, sizeof(tiltBuf), "[CALIBRATED - PRESS X TO REDO]");
                             drawTextHDRight(fb, 1334, textY, tiltBuf,
                                             g_ghConnected.load() ? C(250, 204, 21) : C(148, 163, 184), false, 560);
+                        } else if (r == 7) {
+                            char vidBuf[96];
+                            snprintf(vidBuf, sizeof(vidBuf), "< %+d ms >", g_videoMs.load());
+                            drawTextHDRight(fb, 1334, textY, vidBuf, g_themeTrimSecondary, false, 560);
                         }
                     }
                     // TAB 4: GAMEPLAY & CONTROLS
@@ -10163,6 +10208,11 @@ int main() {
                 }
             }
         }
+
+        // Calibrage video : a partir d'ici on ne fait plus que dessiner. Les notes sont affichees
+        // en avance de video_ms pour compenser le retard de l'ecran (le jugement, plus haut, reste
+        // sur le temps audio + calib_ms).
+        now += (double)g_videoMs.load() / 1000.0;
 
         // ====================================================================
         // 1. DIRECT MP4 VIDEO STREAM OR PRE-BAKED 1080P CONCERT STAGE RESTORE
