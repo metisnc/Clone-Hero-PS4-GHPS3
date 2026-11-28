@@ -5580,7 +5580,8 @@ static int   g_calibResultMs = 0, g_calibSpreadMs = 0, g_calibValid = 0;
 static float g_tiltSmooth = -1.0f;
 static int   g_tiltCapturedRest = 0;
 static const char* g_calibMsg = "";
-static bool  g_calibVideo = false; // false = calibrage audio (clics), true = calibrage video (flashs)
+static bool  g_calibVideo = false; // false = etape audio (clics), true = etape video (notes qui descendent)
+static int   g_pendingAudioMs = 0;  // resultat de l'etape audio, applique seulement a la fin de l'etape video
 
 // Calibrage audio : on gratte sur des clics -> calib_ms (jugement des notes).
 // Calibrage video : on gratte sur des flashs silencieux -> video_ms (avance d'affichage).
@@ -5636,11 +5637,18 @@ static void calibWizardInput(int pressed) {
         }
         break;
     case CALIB_AUDIO_RESULT:
+        // Parcours guide en 2 etapes : audio (clics) puis video (notes qui descendent).
+        // Rien n'est applique avant la fin de l'etape video.
         if ((pressed & ORBIS_PAD_BUTTON_CROSS) && g_calibValid >= 8) {
-            if (g_calibVideo) g_videoMs.store(std::clamp(g_calibResultMs, -250, 250));
-            else g_calibMs.store(std::clamp(g_calibResultMs, -250, 250));
-            saveUserSettings();
-            g_calibWizard = CALIB_NONE;
+            if (!g_calibVideo) {
+                g_pendingAudioMs = std::clamp(g_calibResultMs, -250, 250);
+                calibAudioStart(true);
+            } else {
+                g_calibMs.store(g_pendingAudioMs);
+                g_videoMs.store(std::clamp(g_calibResultMs, -250, 250));
+                saveUserSettings();
+                g_calibWizard = CALIB_NONE;
+            }
         } else if (pressed & ORBIS_PAD_BUTTON_TRIANGLE) {
             calibAudioStart(g_calibVideo);
         } else if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
@@ -5696,29 +5704,49 @@ static void drawCalibWizard(uint32_t* fb) {
     char buf[200];
 
     if (g_calibWizard == CALIB_AUDIO_RUN || g_calibWizard == CALIB_AUDIO_RESULT) {
-        drawTextHDCentered(fb, W / 2, my + 30, g_calibVideo ? "VIDEO CALIBRATION" : "AUDIO CALIBRATION",
+        drawTextHDCentered(fb, W / 2, my + 30,
+                           g_calibVideo ? "CALIBRATION - STEP 2 OF 2: VIDEO" : "CALIBRATION - STEP 1 OF 2: AUDIO",
                            yellow, true, mw - 60);
     } else {
         drawTextHDCentered(fb, W / 2, my + 30, "USB GUITAR TILT CALIBRATION", yellow, true, mw - 60);
     }
 
     if (g_calibWizard == CALIB_AUDIO_RUN && g_calibVideo) {
-        // Flash dessine selon la meme horloge que l'horodatage des strums (trames - 2 grains)
-        int64_t rel = g_calibFrame.load() - 2 * GRAIN - CALIB_FIRST_FRAME;
-        int k = rel < 0 ? -1 : (int)(rel / CALIB_PERIOD);
-        bool flash = rel >= 0 && k < CALIB_TOTAL && (rel % CALIB_PERIOD) < RATE / 10;
-        if (k < 0) snprintf(buf, sizeof buf, "GET READY...");
-        else if (k < CALIB_COUNTIN) snprintf(buf, sizeof buf, "COUNT-IN  %d / %d  -  JUST WATCH", k + 1, CALIB_COUNTIN);
-        else if (k < CALIB_TOTAL) snprintf(buf, sizeof buf, "STRUM ON EVERY FLASH  %d / %d", k - CALIB_COUNTIN + 1, CALIB_MEASURED);
+        // Etape video : des notes descendent une piste, SANS SON, et on gratte quand elles touchent
+        // la ligne. Elles sont placees avec la meme horloge que l'horodatage des strums
+        // (trames generees - 2 grains, sans latence audio) : l'ecart mesure = retard de l'ecran.
+        const double rawNow = (double)(g_calibFrame.load() - 2 * GRAIN) / RATE;
+        const double t0 = (double)CALIB_FIRST_FRAME / RATE, period = (double)CALIB_PERIOD / RATE;
+        int k = (int)std::floor((rawNow - t0) / period + 0.5);
+        if (rawNow < t0 - period / 2) snprintf(buf, sizeof buf, "GET READY - WATCH THE NOTES");
+        else if (k < CALIB_COUNTIN) snprintf(buf, sizeof buf, "COUNT-IN  %d / %d  -  JUST WATCH", std::max(1, k + 1), CALIB_COUNTIN);
+        else if (k < CALIB_TOTAL) snprintf(buf, sizeof buf, "STRUM WHEN THE NOTE TOUCHES THE LINE  %d / %d",
+                                           k - CALIB_COUNTIN + 1, CALIB_MEASURED);
         else snprintf(buf, sizeof buf, "ANALYSING...");
-        drawTextHDCentered(fb, W / 2, my + 110, buf, white, true, mw - 60);
-        rect(fb, mx + 140, my + 190, mw - 280, 200, flash ? C(255, 255, 255) : C(28, 40, 60));
+        drawTextHDCentered(fb, W / 2, my + 90, buf, white, false, mw - 60);
+
+        const int laneW = 220, laneX = W / 2 - laneW / 2, laneTop = my + 135, lineY = my + 420;
+        const double pxPerSec = 330.0;
+        rect(fb, laneX, laneTop, laneW, lineY - laneTop + 40, C(18, 28, 46));
+        rect(fb, laneX - 3, laneTop, 3, lineY - laneTop + 40, C(70, 90, 120));
+        rect(fb, laneX + laneW, laneTop, 3, lineY - laneTop + 40, C(70, 90, 120));
+        // Ligne de frappe + cible
+        rect(fb, laneX - 40, lineY - 3, laneW + 80, 6, white);
+        fillEllipseAA(fb, (float)(W / 2), (float)lineY, 44.0f, 22.0f, C(60, 72, 92));
+        fillEllipseAA(fb, (float)(W / 2), (float)lineY, 36.0f, 16.0f, C(18, 28, 46));
+        for (int i = 0; i < CALIB_TOTAL; i++) {
+            double nt = t0 + i * period;
+            double y = lineY - (nt - rawNow) * pxPerSec;
+            if (y < laneTop - 20 || y > lineY + 30) continue;
+            uint32_t c = (i < CALIB_COUNTIN) ? C(120, 130, 150) : g_hdGemCols[0];
+            fillEllipseAA(fb, (float)(W / 2), (float)y, 40.0f, 18.0f, C(10, 12, 16));
+            fillEllipseAA(fb, (float)(W / 2), (float)y, 34.0f, 14.0f, c);
+            fillEllipseAA(fb, (float)(W / 2 - 10), (float)y - 5.0f, 9.0f, 4.0f, C(255, 255, 255), 150);
+        }
         snprintf(buf, sizeof buf, "STRUMS DETECTED: %d", g_calibHitCount.load());
-        drawTextHDCentered(fb, W / 2, my + 420, buf, soft, false, mw - 60);
-        drawTextHDCentered(fb, W / 2, my + 470,
-                           "NO SOUND HERE: STRUM (OR PRESS X) EXACTLY WHEN THE BOX FLASHES WHITE",
-                           soft, false, mw - 60);
-        drawTextHDCentered(fb, W / 2, my + mh - 56, "[O] CANCEL", yellow, false, mw - 60);
+        drawTextHDCentered(fb, W / 2, my + 480, buf, soft, false, mw - 60);
+        drawTextHDCentered(fb, W / 2, my + 515, "NO SOUND IN THIS STEP - TRUST YOUR EYES", soft, false, mw - 60);
+        drawTextHDCentered(fb, W / 2, my + mh - 50, "[O] CANCEL", yellow, false, mw - 60);
     } else if (g_calibWizard == CALIB_AUDIO_RUN) {
         int64_t fr = g_calibFrame.load();
         int64_t rel = fr - CALIB_FIRST_FRAME;
@@ -5744,12 +5772,18 @@ static void drawCalibWizard(uint32_t* fb) {
         drawTextHDCentered(fb, W / 2, my + mh - 56, "[O] CANCEL", yellow, false, mw - 60);
     } else if (g_calibWizard == CALIB_AUDIO_RESULT) {
         if (g_calibValid >= 8) {
-            // Une seule valeur en ms a l'ecran : celle qui sera appliquee (la regularite est en mots)
-            drawTextHDCentered(fb, W / 2, my + 110, g_calibVideo ? "NEW VIDEO OFFSET" : "NEW AUDIO LATENCY OFFSET",
-                               soft, false, mw - 60);
-            snprintf(buf, sizeof buf, "%+d ms", std::clamp(g_calibResultMs, -250, 250));
-            drawTextHDCentered(fb, W / 2, my + 150, buf, white, true, mw - 60);
-            snprintf(buf, sizeof buf, "(CURRENTLY %+d ms)", g_calibVideo ? g_videoMs.load() : g_calibMs.load());
+            if (!g_calibVideo) {
+                drawTextHDCentered(fb, W / 2, my + 110, "AUDIO OFFSET MEASURED", soft, false, mw - 60);
+                snprintf(buf, sizeof buf, "%+d ms", std::clamp(g_calibResultMs, -250, 250));
+                drawTextHDCentered(fb, W / 2, my + 150, buf, white, true, mw - 60);
+                snprintf(buf, sizeof buf, "(CURRENTLY %+d ms - NOTHING IS APPLIED BEFORE THE VIDEO STEP)", g_calibMs.load());
+            } else {
+                // Recapitulatif des deux etapes : c'est ce qui sera applique
+                snprintf(buf, sizeof buf, "AUDIO  %+d ms        VIDEO  %+d ms", g_pendingAudioMs,
+                         std::clamp(g_calibResultMs, -250, 250));
+                drawTextHDCentered(fb, W / 2, my + 140, buf, white, true, mw - 60);
+                snprintf(buf, sizeof buf, "(CURRENTLY AUDIO %+d ms, VIDEO %+d ms)", g_calibMs.load(), g_videoMs.load());
+            }
             drawTextHDCentered(fb, W / 2, my + 210, buf, soft, false, mw - 60);
             const char* q = g_calibSpreadMs <= 15 ? "YOUR TIMING: EXCELLENT, VERY STEADY"
                           : g_calibSpreadMs <= 30 ? "YOUR TIMING: GOOD"
@@ -5760,11 +5794,17 @@ static void drawCalibWizard(uint32_t* fb) {
             if (std::abs(g_calibResultMs) > 250)
                 drawTextHDCentered(fb, W / 2, my + 380, "MEASURED BEYOND THE 250 ms LIMIT - CHECK YOUR TV GAME MODE.",
                                    red, false, mw - 60);
-            drawTextHDCentered(fb, W / 2, my + mh - 56, "[X] APPLY     [TRIANGLE] RETRY     [O] CANCEL", yellow, false, mw - 60);
+            drawTextHDCentered(fb, W / 2, my + mh - 56,
+                               g_calibVideo ? "[X] APPLY BOTH     [TRIANGLE] RETRY VIDEO     [O] CANCEL"
+                                            : "[X] NEXT: VIDEO STEP     [TRIANGLE] RETRY AUDIO     [O] CANCEL",
+                               yellow, false, mw - 60);
         } else {
             snprintf(buf, sizeof buf, "NOT ENOUGH STRUMS ON THE BEAT (%d / %d)", g_calibValid, CALIB_MEASURED);
             drawTextHDCentered(fb, W / 2, my + 160, buf, red, true, mw - 60);
-            drawTextHDCentered(fb, W / 2, my + 260, "STRUM ONCE ON EVERY CLICK AFTER THE 4-CLICK COUNT-IN.", soft, false, mw - 60);
+            drawTextHDCentered(fb, W / 2, my + 260,
+                               g_calibVideo ? "STRUM ONCE EACH TIME A GREEN NOTE TOUCHES THE LINE."
+                                            : "STRUM ONCE ON EVERY CLICK AFTER THE 4-CLICK COUNT-IN.",
+                               soft, false, mw - 60);
             drawTextHDCentered(fb, W / 2, my + mh - 56, "[TRIANGLE] RETRY     [O] CANCEL", yellow, false, mw - 60);
         }
     } else {
@@ -6442,7 +6482,7 @@ int main() {
                         }
                     } else if (settingsCursor == 7) { // 8. Decalage video : X = assistant, gauche/droite = +/- 5 ms
                         if (pressed & ORBIS_PAD_BUTTON_CROSS) {
-                            calibAudioStart(true);
+                            calibAudioStart(false); // X : calibrage guide complet (audio puis video)
                         } else if ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT)) || stickX != 0) {
                             int delta = ((pressed & ORBIS_PAD_BUTTON_RIGHT) || stickX > 0) ? 5 : -5;
                             g_videoMs.store(std::clamp(g_videoMs.load() + delta, -250, 250));
@@ -6790,9 +6830,9 @@ int main() {
                             "3. Guitar Miss & Overstrum Flub Sound",
                             "4. Flub Audio Audition & Test",
                             "5. Rescan Songs & User Videos in /data/GH",
-                            "6. Auto Audio Calibration (Strum to the Clicks)",
+                            "6. Calibrate Audio + Video (Guided, 2 Steps)",
                             "7. USB Guitar Tilt Calibration",
-                            "8. Video Offset (X: Auto Calibration, Strum on Flashes)"
+                            "8. Video Offset (Left / Right to Adjust)"
                         };
                         drawTextHD(fb, labelX, textY, audioLabels[r], isSel ? C(255, 255, 255) : C(195, 208, 226), false, 640);
 
@@ -10139,7 +10179,7 @@ int main() {
                 }
             }
         } else if (state == STATE_PAUSED) {
-            const int numPauseItems = 8;
+            const int numPauseItems = 9;
             if ((pressed & ORBIS_PAD_BUTTON_OPTIONS) || (pressed & ORBIS_PAD_BUTTON_CIRCLE)) {
                 g_tail.store(g_head.load());
                 g_appState.store(STATE_PLAYING);
@@ -10179,8 +10219,14 @@ int main() {
                     g_calibMs.store(cur);
                     saveUserSettings();
                 }
-                // 5. PRACTICE SECTION
-                if (pauseCursor == 5 && !chart.sections.empty()) {
+                // 5. VIDEO OFFSET (+/-250 ms) : avance d'affichage des notes, visible en direct derriere le menu
+                if (pauseCursor == 5 && ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT)) || stickX != 0)) {
+                    int delta = ((pressed & ORBIS_PAD_BUTTON_RIGHT) || stickX > 0) ? 5 : -5;
+                    g_videoMs.store(std::clamp(g_videoMs.load() + delta, -250, 250));
+                    saveUserSettings();
+                }
+                // 6. PRACTICE SECTION
+                if (pauseCursor == 6 && !chart.sections.empty()) {
                     int sc = (int)chart.sections.size();
                     if ((pressed & ORBIS_PAD_BUTTON_LEFT) || stickX < 0)  pauseSectionCursor = (pauseSectionCursor - 1 + sc) % sc;
                     if ((pressed & ORBIS_PAD_BUTTON_RIGHT) || stickX > 0) pauseSectionCursor = (pauseSectionCursor + 1) % sc;
@@ -10197,7 +10243,7 @@ int main() {
                     }
                 }
                 // 6. BOT AUTOPLAY
-                if (pauseCursor == 6 && ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) || stickX != 0)) {
+                if (pauseCursor == 7 && ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) || stickX != 0)) {
                     g_botAutoplay.store(!g_botAutoplay.load());
                 }
                 // Action Confirm
@@ -10211,7 +10257,7 @@ int main() {
                             prevGameFlubEvents = 0;
                             cachedSectionIdx = 0;
                         }
-                    } else if (pauseCursor == 7) {
+                    } else if (pauseCursor == 8) {
                         showDiffModal = false;
                         g_guitarStemMuted.store(false);
                         ensureMenuBackdropVideoOpen(true);
@@ -10577,12 +10623,13 @@ int main() {
             drawTextHDRight(fb, pmX + pmW - 52, pmY + 108, progTimeBuf, g_themeTrimSecondary, false, 240);
 
             // Left Column (pmX + 34 .. pmX + 834): 8 macOS 26/27 Liquid Glass Action Capsules with Right Value Badges
-            const char* itemLabels[8] = {
+            const char* itemLabels[9] = {
                 "RESUME PERFORMANCE",
                 "RESTART SONG FROM INTRO",
                 "DIFFICULTY LEVEL",
                 "FRET INPUT MODE",
                 "AUDIO CALIBRATION",
+                "VIDEO CALIBRATION",
                 "PRACTICE SECTION",
                 "BOT AUTOPLAY",
                 "QUIT TO SETLIST BROWSER"
@@ -10592,6 +10639,8 @@ int main() {
             std::string valMode = g_tapMode.load() ? "< TAP MODE (NO STRUM) >" : "< STRUM REQUIRED >";
             char valCalib[48];
             snprintf(valCalib, sizeof(valCalib), "< %+d ms >", g_calibMs.load());
+            char valVideo[48];
+            snprintf(valVideo, sizeof(valVideo), "< %+d ms >", g_videoMs.load());
             std::string valSec = "< FULL SONG >";
             if (!chart.sections.empty()) {
                 if (pauseSectionCursor >= (int)chart.sections.size()) pauseSectionCursor = 0;
@@ -10600,22 +10649,23 @@ int main() {
             }
             std::string valBot = g_botAutoplay.load() ? "< ON >" : "< OFF >";
 
-            const char* itemBadges[8] = {
+            const char* itemBadges[9] = {
                 "PLAY",
                 "REPLAY",
                 valDiff.c_str(),
                 valMode.c_str(),
                 valCalib,
+                valVideo,
                 valSec.c_str(),
                 valBot.c_str(),
                 "EXIT"
             };
 
-            for (int i = 0; i < 8; i++) {
+            for (int i = 0; i < 9; i++) {
                 int bx = pmX + 34;
-                int by = pmY + 158 + i * 79;
+                int by = pmY + 158 + i * 74;
                 int bw = 800;
-                int bh = 68;
+                int bh = 64;
                 bool sel = (i == pauseCursor);
                 if (sel) {
                     drawSlantedButton(fb, bx, by, bw, bh, 0.14f, C(250, 250, 252), g_themeTrimPrimary, 3);
