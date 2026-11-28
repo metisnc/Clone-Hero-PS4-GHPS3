@@ -35,6 +35,8 @@ int main() {
     expect("312 NOTE STREAK", "SÉRIE DE 312 NOTES");
     expect("3 OVER  •  12 MISS", "3 DANS LE VIDE  •  12 RATÉES");
     expect("JUMPED TO: 0-9 (NUMERICAL) (14 SONGS)", "SAUT VERS : 0-9 (NUMÉRIQUE) (14 MORCEAUX)");
+    expect("[A]   •   LETTER A   ([OPTIONS] SONG MENU / DELETE)", "[A]   •   LETTRE A   ([OPTIONS] MENU DU MORCEAU / SUPPRIMER)");
+    expect("[#]   •   0-9 (NUMERICAL)   ([OPTIONS] SONG MENU / DELETE)", "[#]   •   0-9 (NUMÉRIQUE)   ([OPTIONS] MENU DU MORCEAU / SUPPRIMER)");
     expect("", "");
     printf("\n%s : %d echec(s)\n", g_fail ? "ECHEC" : "SUCCES", g_fail);
     return g_fail ? 1 : 0;
