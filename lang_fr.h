@@ -437,6 +437,65 @@ static const TrEntry g_trFr[] = {
 
     // Langue
     { "LANGUAGE: %s", "LANGUE : %s" },
+
+    // ---------------------------------------------------------------- Complements (retours de test)
+    // Mots de touches (aussi utilises a l'interieur des crochets, voir lang.h)
+    { "LEFT", "GAUCHE" }, { "RIGHT", "DROITE" }, { "UP", "HAUT" }, { "DOWN", "BAS" },
+    { "STRUM", "GRATTER" },
+    // Emplacements de couleur du theme
+    { "BG DEEP", "FOND" }, { "GLASS", "PANNEAU" }, { "TRIM 1", "CONTOUR 1" }, { "TRIM 2", "CONTOUR 2" },
+    { "FONT 1", "TEXTE 1" }, { "FONT 2", "TEXTE 2" }, { "HIGHWAY", "PISTE" }, { "GLOW", "ÉCLAT" },
+    { "TRIM 1 (PRIMARY)", "CONTOUR 1 (PRINCIPAL)" }, { "TRIM 2 (ACCENT)", "CONTOUR 2 (ACCENT)" },
+    { "Preset: %s", "Thème : %s" },
+    { "Song MP4 Priority: Active", "Priorité à la vidéo du morceau : active" },
+    { "< HUE: %d deg >  [LEFT/RIGHT / STICK]", "< TEINTE : %d° >  [LEFT/RIGHT / STICK]" },
+    { "< SATURATION: %d%% >  [LEFT/RIGHT / STICK]", "< SATURATION : %d %% >  [LEFT/RIGHT / STICK]" },
+    { "< BRIGHTNESS: %d%% >  [LEFT/RIGHT / STICK]", "< LUMINOSITÉ : %d %% >  [LEFT/RIGHT / STICK]" },
+    // Remappage des boutons
+    { "< %s >   [X: REMAP]", "< %s >   [X : ASSIGNER]" },
+    { "GUITAR GREEN (R2/L2)", "GUITARE VERT (R2/L2)" },
+    { "GUITAR ORANGE (SQ/R1)", "GUITARE ORANGE (CARRÉ/R1)" },
+    { "R1 / L1 BUMPERS", "R1 / L1" },
+    { "CROSS (X) / BLUE", "CROIX (X) / BLEU" },
+    { "CIRCLE (O) / RED", "ROND (O) / ROUGE" },
+    { "TRIANGLE / YELLOW", "TRIANGLE / JAUNE" },
+    { "SQUARE / ORANGE", "CARRÉ / ORANGE" },
+    { "L1 BUMPER", "L1" }, { "R1 BUMPER", "R1" }, { "L2 TRIGGER", "L2" }, { "R2 TRIGGER", "R2" },
+    { "TOUCHPAD / TILT", "PAVÉ TACTILE / INCLINAISON" },
+    { "D-PAD LEFT", "CROIX GAUCHE" }, { "D-PAD RIGHT", "CROIX DROITE" },
+    { "STRUM UP / D-PAD UP", "GRATTER HAUT / CROIX HAUT" },
+    { "STRUM DOWN / D-PAD DOWN", "GRATTER BAS / CROIX BAS" },
+    { "L3 STICK", "L3" }, { "R3 STICK", "R3" }, { "CUSTOM BTN", "BOUTON PERSO" },
+    // Liste des morceaux et resultats
+    { "%s   •   %s", "%s   •   %s" },
+    { "[%s]   •   %s   ([OPTIONS] SONG MENU / DELETE)", "[%s]   •   %s   ([OPTIONS] MENU DU MORCEAU / SUPPRIMER)" },
+    { "%s   •   FORMAT: %s   •   LENGTH: %s", "%s   •   FORMAT : %s   •   DURÉE : %s" },
+    { "%s   •   AUDIO FORMAT: %s   •   %s", "%s   •   FORMAT AUDIO : %s   •   %s" },
+    { "%s   •   %s (%s)   •   Charter: %s", "%s   •   %s (%s)   •   Auteur : %s" },
+    { "%s: %d NOTES", "%s : %d NOTES" },
+    { "%d / 5 GOLD STARS%s", "%d / 5 ÉTOILES D'OR%s" },
+    { "%d%% PRECISION", "%d %% DE PRÉCISION" },
+    { "%d NOTE STREAK", "SÉRIE DE %d NOTES" },
+    { "%d OVER  •  %d MISS", "%d DANS LE VIDE  •  %d RATÉES" },
+    { "DIFFICULTY: < ", "DIFFICULTÉ : < " },
+    { "%s  •  BG: %s", "%s  •  FOND : %s" },
+    { "%d STREAK  •  %dx MULTIPLIER", "SÉRIE %d  •  MULTIPLICATEUR x%d" },
+    { "%d%%  (%d / %d NOTES HIT)", "%d %%  (%d / %d NOTES JOUÉES)" },
+    { "%d / 5 STARS  •  OVERDRIVE: %d%%", "%d / 5 ÉTOILES  •  STAR POWER : %d %%" },
+    { "Single / Custom Track", "Morceau seul / perso" },
+    // Videos et boutique de fonds
+    { "SPACE 1080P", "ESPACE 1080P" },
+    { "FETCHING PREVIEW...", "CHARGEMENT DE L'APERÇU..." },
+    { "LIVE VIDEO PREVIEW", "APERÇU VIDÉO" },
+    { "CONNECTING...", "CONNEXION..." },
+    { "SEARCH FILTER: \"%s\" ([O] CLEAR)", "RECHERCHE : \"%s\" ([O] EFFACER)" },
+    { "RES: %s   •   CAT: %s   •   %s", "RÉS. : %s   •   CAT. : %s   •   %s" },
+    { "SIZE: %s", "TAILLE : %s" },
+    { "Saving to /data/GH_backgrounds/", "Enregistrement dans /data/GH_backgrounds/" },
+    { "Saved in /data/GH_backgrounds/", "Enregistré dans /data/GH_backgrounds/" },
+    { "[X] GET 1080P MP4", "[X] OBTENIR LA VIDÉO 1080P" },
+    { "DL %d%%", "TÉLÉCH. %d %%" },
+    { "Search wallpapers (Anime, Nature, Cyberpunk, 1080p, etc.)...", "Rechercher des fonds (Anime, Nature, Cyberpunk, 1080p...)..." },
 };
 
 #endif // LANG_FR_H

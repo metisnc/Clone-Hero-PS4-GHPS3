@@ -29,6 +29,12 @@ int main() {
     expect("HIGHWAY: [22/22] GH3_PC-Morello", "PISTE : [22/22] GH3_PC-Morello");
     expect("PRESS [X] TO CONTINUE", "APPUIE SUR [X] POUR CONTINUER");
     expect("Nirvana - Heart-Shaped Box", "Nirvana - Heart-Shaped Box"); // titre : inchange
+    expect("[L1/R1] TAB   [UP/DOWN] ROW   [LEFT/RIGHT] ADJUST   [X] OPEN DROPDOWN / SELECT   [SQUARE] VIDEO VIEWER & DELETE   [O] BACK",
+           "[L1/R1] ONGLET   [HAUT/BAS] LIGNE   [GAUCHE/DROITE] RÉGLER   [X] OUVRIR / CHOISIR   [SQUARE] VISIONNEUSE VIDÉO   [O] RETOUR");
+    expect("CLASSIC WHEEL   •   BUILD v1.63-gh abc1234", "LISTE CLASSIQUE   •   BUILD v1.63-gh abc1234");
+    expect("312 NOTE STREAK", "SÉRIE DE 312 NOTES");
+    expect("3 OVER  •  12 MISS", "3 DANS LE VIDE  •  12 RATÉES");
+    expect("JUMPED TO: 0-9 (NUMERICAL) (14 SONGS)", "SAUT VERS : 0-9 (NUMÉRIQUE) (14 MORCEAUX)");
     expect("", "");
     printf("\n%s : %d echec(s)\n", g_fail ? "ECHEC" : "SUCCES", g_fail);
     return g_fail ? 1 : 0;

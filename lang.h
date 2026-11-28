@@ -159,11 +159,40 @@ static const char* trLookup(const char* s) {
     return nullptr;
 }
 
+// Traduit LEFT / RIGHT / UP / DOWN a l'interieur des crochets ("[LEFT/RIGHT] ADJUST" ->
+// "[GAUCHE/DROITE] ..."). Les touches (X, O, L1...) ne bougent pas ; "HAUT/BAS" reste reconnu
+// comme STRUM par les pastilles guitare (font_hd.h).
+static const char* trBracketWords(const char* s) {
+    if (!strchr(s, '[')) return s;
+    static const char* words[][2] = { {"LEFT", "GAUCHE"}, {"RIGHT", "DROITE"}, {"UP", "HAUT"}, {"DOWN", "BAS"} };
+    std::string out;
+    bool changed = false, inBr = false;
+    for (const char* p = s; *p; ) {
+        if (*p == '[') inBr = true;
+        else if (*p == ']') inBr = false;
+        bool done = false;
+        if (inBr && (p == s || !((p[-1] >= 'A' && p[-1] <= 'Z')))) {
+            for (auto& w : words) {
+                size_t l = strlen(w[0]);
+                char after = p[l];
+                if (strncmp(p, w[0], l) == 0 && !(after >= 'A' && after <= 'Z')) {
+                    out += w[1]; p += l; changed = done = true; break;
+                }
+            }
+        }
+        if (!done) out += *p++;
+    }
+    if (!changed) return s;
+    std::string& r = trScratch();
+    r = out;
+    return r.c_str();
+}
+
 // Point d'entree utilise par le moteur de texte (font_hd.h)
 static const char* trDraw(const char* s) {
     if (g_language == LANG_EN || !s || !s[0]) return s;
     if (!g_trReady) trInit();
-    if (const char* t = trLookup(s)) return t;
+    if (const char* t = trLookup(s)) return trBracketWords(t);
     // "< VALEUR >" : on traduit l'interieur
     size_t len = strlen(s);
     if (len > 4 && s[0] == '<' && s[1] == ' ' && s[len - 2] == ' ' && s[len - 1] == '>') {
@@ -174,7 +203,7 @@ static const char* trDraw(const char* s) {
             return out.c_str();
         }
     }
-    return s;
+    return trBracketWords(s);
 }
 
 #endif // LANG_H

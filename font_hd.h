@@ -816,7 +816,7 @@ static inline int hdHintKey(const char* w, int n) {
     static const K keys[] = {
         {"X", 0}, {"O", 1}, {"TRIANGLE", 2}, {"L1", 3}, {"R1", 4},
         {"CROSS", 0}, {"CIRCLE", 1}, {"TRI", 2},
-        {"SQUARE", 12}, {"OPTIONS", 11}, {"UP/DOWN", 10}, {"R2", 13},
+        {"SQUARE", 12}, {"OPTIONS", 11}, {"UP/DOWN", 10}, {"HAUT/BAS", 10}, {"R2", 13},
     };
     for (const K& k : keys)
         if ((int)strlen(k.k) == n && strncmp(k.k, w, n) == 0) return k.v;
@@ -846,7 +846,7 @@ static inline void hdHintAddKey(HdHintSeg* segs, int& count, int maxSegs, int ke
         segs[count].text[0] = 0;
         count++;
     } else {
-        const char* label = key == 10 ? "STRUM" : key == 11 ? "START" : key == 13 ? "PS" : "SELECT";
+        const char* label = hdTr(key == 10 ? "STRUM" : key == 11 ? "START" : key == 13 ? "PS" : "SELECT");
         hdHintAddText(segs, count, maxSegs, label, (int)strlen(label));
     }
 }
@@ -877,8 +877,9 @@ static inline bool hdBuildHint(const char* str, HdHintSeg* segs, int& count, int
         for (const char* w = open + 1; w < close && nt < 48; ) {
             if (*w == ' ') { toks[nt++] = {2, w, 1, -1, false}; w++; continue; }
             if (*w == '/') { toks[nt++] = {1, w, 1, -1, false}; w++; continue; }
-            if (strncmp(w, "UP/DOWN", 7) == 0 || strncmp(w, "UP / DOWN", 9) == 0) {
-                int n = (w[2] == '/') ? 7 : 9;
+            if (strncmp(w, "UP/DOWN", 7) == 0 || strncmp(w, "UP / DOWN", 9) == 0 ||
+                strncmp(w, "HAUT/BAS", 8) == 0 || strncmp(w, "HAUT / BAS", 10) == 0) {
+                int n = (w[0] == 'U') ? ((w[2] == '/') ? 7 : 9) : ((w[4] == '/') ? 8 : 10);
                 toks[nt++] = {0, w, n, 10, false};
                 w += n;
                 continue;
