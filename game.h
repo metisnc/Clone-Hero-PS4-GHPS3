@@ -59,6 +59,9 @@ struct Game {
     int maxCombo = 0;
     int notesHit = 0;
     int misses = 0;
+    // Journal des entrees (input_log.txt) : evenements de jugement, vides par la boucle principale
+    struct LogEv { int kind; double t; double noteTime; int mask; bool hopo; }; // kind 0 touche, 1 ratee, 2 coup dans le vide
+    std::vector<LogEv> logEvents;
     int overstrums = 0;
     int rockMeter = 70;
     int flubEvents = 0;           // Increments on every note miss or overstrum for GH flub SFX
@@ -255,6 +258,7 @@ struct Game {
     // O(1) localized check if this note completes a Star Power phrase (supports active SP overlap/recharge!)
     void registerHit(Note& n, size_t noteIdx, double t) {
         n.hit = true;
+        if (logEvents.size() < 512) logEvents.push_back({0, t, n.time, n.mask, n.isHopo});
         n.sustainActive = (n.sustain > 0.05);
         notesHit++;
         combo++;
@@ -366,6 +370,7 @@ struct Game {
 
         // Authentic Clone Hero / YARG Overstrum Penalty + Guitar Hero Flub Trigger
         if (!isTapEvent) {
+            if (logEvents.size() < 512) logEvents.push_back({2, t, -1.0, 0, false});
             combo = 0;
             overstrums++;
             flubEvents++;
@@ -469,6 +474,7 @@ struct Game {
             // Note Pass Miss (slipped past back of strikeline window)
             if (!n.hit && !n.missed && now >= 0.0 && (now - n.time) > missWindow) {
                 n.missed = true;
+                if (logEvents.size() < 512) logEvents.push_back({1, now, n.time, n.mask, n.isHopo});
                 combo = 0;
                 misses++;
                 flubEvents++;

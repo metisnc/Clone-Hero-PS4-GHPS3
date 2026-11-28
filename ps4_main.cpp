@@ -14,6 +14,7 @@
 //     & OPTIONS Pause Menu with Section/Chapter Jump
 // ============================================================================
 #include <stdio.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -4628,7 +4629,23 @@ static void drawPSButtonIcon(uint32_t* fb, float cx, float cy, float r, char typ
     }
 }
 
-struct Ev { double t; int held; int justPressed; bool isTap; };
+struct Ev { double t; int held; int justPressed; bool isTap; int src; }; // src : 1 guitare, 2 manette, 3 tap
+
+// ---- Journal des entrees : /data/GH/input_log.txt, reecrit a chaque morceau ----
+static FILE* g_inputLog = nullptr;
+static const char* inputLogMask(int m, char* buf) {
+    const char* L = "GRYBO";
+    for (int i = 0; i < 5; i++) buf[i] = (m & (1 << i)) ? L[i] : '.';
+    buf[5] = (m & 32) ? 'o' : 0; buf[6] = 0; // o = note ouverte
+    return buf;
+}
+static void inputLogf(const char* fmt, ...) {
+    if (!g_inputLog) return;
+    va_list ap; va_start(ap, fmt); vfprintf(g_inputLog, fmt, ap); va_end(ap);
+    fputc('
+', g_inputLog);
+    fflush(g_inputLog);
+}
 
 static const int MAX_AUDIO_STEMS = 8;
 static pthread_mutex_t g_vorbisMutex = PTHREAD_MUTEX_INITIALIZER;
@@ -5201,6 +5218,7 @@ static void* audioThread(void*) {
             }
         }
         int b = pd.buttons;
+        const int padOnlyButtons = b; // boutons de la manette seule (avant ajout de la guitare)
 
         // Guitare Guitar Hero PS3 (dongle USB) : strum = croix haut/bas, Start = pause partout ;
         // dans les menus : vert = X (valider), rouge = O (retour), jaune = triangle,
@@ -5328,19 +5346,28 @@ static void* audioThread(void*) {
         int ghNewStrums = (int)(ghStrumNow - s_ghLastStrum);
         s_ghLastStrum = ghStrumNow;
 
+        // Deux sources independantes, jamais additionnees pour un meme coup :
+        //  - la croix de la MANETTE seule (front montant sur ses propres boutons) ;
+        //  - les coups de la GUITARE, comptes par le dongle (la croix injectee par la guitare
+        //    n'est plus utilisee pour le strum : c'etait la cause des doubles coups).
+        static int s_prevPadOnly = 0;
+        bool padStrum = ((padOnlyButtons & ~s_prevPadOnly) & (ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN)) != 0;
+        s_prevPadOnly = padOnlyButtons;
+
         if (state == STATE_PLAYING) {
-            bool padStrum = (pressed & (ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN)) != 0;
-            int strumEvents = padStrum ? 1 : 0;
-            if (gh.connected) strumEvents = std::max(strumEvents, std::min(ghNewStrums, 3));
-            bool strummed = strumEvents > 0;
+            int guitarStrums = std::min(std::max(ghNewStrums, 0), 3);
             bool tapTriggered = g_tapMode.load() && (justPressedFrets != 0);
-            if (strummed || tapTriggered) {
+            if (padStrum || guitarStrums > 0 || tapTriggered) {
                 double t = songTime();
-                for (int e = 0; e < std::max(1, strumEvents); e++) {
+                auto push = [&](int jp, bool isTap, int src) {
                     uint32_t h = g_head.load();
-                    g_ring[h % 256] = {t, held, e == 0 ? justPressedFrets : 0, !strummed && tapTriggered};
+                    g_ring[h % 256] = {t, held, jp, isTap, src};
                     g_head.store(h + 1);
-                }
+                };
+                int first = 1;
+                for (int e = 0; e < guitarStrums; e++) { push(first ? justPressedFrets : 0, false, 1); first = 0; }
+                if (padStrum) { push(first ? justPressedFrets : 0, false, 2); first = 0; }
+                if (first && tapTriggered) push(justPressedFrets, true, 3);
             }
         }
     }
@@ -5377,6 +5404,14 @@ static void renderMenuBackdrop(uint32_t* fb, int darkenAlpha = 22) {
 // ---------------------------------------------------------------- Load Song & Difficulty
 static bool startSongSession(const SongEntry& se, int diffIdx, double customStartSec, Chart& chart, Game& game) {
     g_appState.store(STATE_TRACKLIST);
+
+    // Nouveau journal des entrees pour ce morceau (/data/GH/input_log.txt)
+    if (g_inputLog) fclose(g_inputLog);
+    g_inputLog = fopen("/data/GH/input_log.txt", "w");
+    inputLogf("# %s - %s | difficulte %d | audio %+d ms | video %+d ms | guitare USB %s | tap %s | depart %.1f s",
+              se.artist.c_str(), se.title.c_str(), diffIdx, g_calibMs.load(), g_videoMs.load(),
+              g_ghConnected.load() ? "oui" : "non", g_tapMode.load() ? "oui" : "non", customStartSec);
+    inputLogf("# temps (s) | evenement | frettes : G R Y B O (point = relachee)");
 
     pthread_mutex_lock(&g_vorbisMutex);
     for (int s = 0; s < MAX_AUDIO_STEMS; s++) {
@@ -10136,11 +10171,27 @@ int main() {
                 uint32_t t = g_tail.load();
                 while (t != g_head.load()) {
                     Ev e = g_ring[t % 256];
+                    char mb[8];
+                    inputLogf("%9.3f  STRUM  %-7s frettes=%s", e.t,
+                              e.src == 1 ? "guitare" : e.src == 2 ? "manette" : "tap", inputLogMask(e.held, mb));
                     g.strum(e.t, e.held, e.justPressed, e.isTap);
                     t++;
                 }
                 g_tail.store(t);
                 g.update(now, held, g_tapMode.load(), whammyAmt);
+                // Resultats du jugement (touche / ratee / coup dans le vide) -> journal
+                for (const Game::LogEv& le : g.logEvents) {
+                    char mb[8], hb[8];
+                    if (le.kind == 0)
+                        inputLogf("%9.3f    -> TOUCHE  note %9.3f %s%s  ecart %+4.0f ms", le.t, le.noteTime,
+                                  inputLogMask(le.mask, mb), le.hopo ? " HOPO" : "", (le.t - le.noteTime) * 1000.0);
+                    else if (le.kind == 1)
+                        inputLogf("%9.3f    -> RATEE   note %9.3f %s%s  (frettes tenues=%s)", le.t, le.noteTime,
+                                  inputLogMask(le.mask, mb), le.hopo ? " HOPO" : "", inputLogMask(held, hb));
+                    else
+                        inputLogf("%9.3f    -> COUP DANS LE VIDE (aucune note a jouer avec ces frettes)", le.t);
+                }
+                g.logEvents.clear();
 
                 // Sync Guitar Hero miss/overstrum flub sound & guitar stem muting to audio thread
                 g_guitarStemMuted.store(g.guitarMuted);
