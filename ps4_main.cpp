@@ -2524,10 +2524,11 @@ static void buildStageCaches(const char* songBgPath = nullptr, int theme = 0) {
 
 // Live Highway Preview Renderer for Settings Screen (Cached in RAM for locked 60 FPS!)
 static void drawHighwayPreviewCard(uint32_t* fb, int bx, int by, int bw, int bh, int skinIdx) {
-    borderRect(fb, bx - 3, by - 3, bw + 6, bh + 6, 2, C(12, 20, 34), C(56, 189, 248));
-    if (bw <= 0 || bh <= 0 || bw > 256 || bh > 280) return;
+    if (bw <= 0 || bh <= 0 || bw > 256 || bh > 440) return;
 
-    static uint32_t s_cachedHwyPreview[256 * 280];
+    static uint32_t s_cachedHwyPreview[256 * 440];
+    static unsigned char* s_img = nullptr;
+    static int s_imgW = 0, s_imgH = 0;
     static int s_cachedSkin = -1;
     static int s_cachedW = 0, s_cachedH = 0;
 
@@ -2535,6 +2536,7 @@ static void drawHighwayPreviewCard(uint32_t* fb, int bx, int by, int bw, int bh,
         s_cachedSkin = skinIdx;
         s_cachedW = bw;
         s_cachedH = bh;
+        if (!loadHighwayTextureFile(skinIdx, &s_img, &s_imgW, &s_imgH)) s_img = nullptr;
         for (int dy = 0; dy < bh; dy++) {
             float v = (float)dy / (float)std::max(1, bh - 1);
             uint32_t* row = s_cachedHwyPreview + dy * bw;
@@ -2549,6 +2551,11 @@ static void drawHighwayPreviewCard(uint32_t* fb, int bx, int by, int bw, int bh,
                     } else {
                         row[dx] = C(165, 178, 198);
                     }
+                } else if (s_img) {
+                    int ix = std::min(s_imgW - 1, (int)(u * s_imgW));
+                    int iy = std::min(s_imgH - 1, (int)(v * s_imgH));
+                    const unsigned char* px = s_img + ((size_t)iy * s_imgW + ix) * 4;
+                    row[dx] = C(px[0], px[1], px[2]);
                 } else if (skinIdx == 5) {
                     bool chk = (((dx / 12) + (dy / 12)) & 1) != 0;
                     row[dx] = chk ? C(16, 28, 46) : C(10, 18, 32);
@@ -2561,6 +2568,7 @@ static void drawHighwayPreviewCard(uint32_t* fb, int bx, int by, int bw, int bh,
                 if (sx >= 5 && sx < bw - 5) row[sx] = lerpCol(row[sx], C(210, 220, 235), 110);
             }
         }
+        if (s_img) { stbi_image_free(s_img); s_img = nullptr; } // l'apercu est en cache, l'image n'est plus utile
     }
 
     for (int dy = 0; dy < bh; dy++) {
@@ -6666,15 +6674,15 @@ int main() {
                             drawTextHDRight(fb, 1334, textY, sBuf, g_themeTrimSecondary, false, 560);
                         } else if (r == 2) {
                             char hBuf[96];
-                            snprintf(hBuf, sizeof(hBuf), "< HUE: %d deg >  [LEFT/RIGHT / STICK]", g_themeSlotH[g_activeColorSlot]);
+                            snprintf(hBuf, sizeof(hBuf), "< HUE: %d deg >", g_themeSlotH[g_activeColorSlot]);
                             drawTextHDRight(fb, 1334, textY, hBuf, hsvToRgbCol(g_themeSlotH[g_activeColorSlot], 90, 95), false, 560);
                         } else if (r == 3) {
                             char sBuf[96];
-                            snprintf(sBuf, sizeof(sBuf), "< SATURATION: %d%% >  [LEFT/RIGHT / STICK]", g_themeSlotS[g_activeColorSlot]);
+                            snprintf(sBuf, sizeof(sBuf), "< SATURATION: %d%% >", g_themeSlotS[g_activeColorSlot]);
                             drawTextHDRight(fb, 1334, textY, sBuf, C(224, 242, 254), false, 560);
                         } else if (r == 4) {
                             char vBuf[96];
-                            snprintf(vBuf, sizeof(vBuf), "< BRIGHTNESS: %d%% >  [LEFT/RIGHT / STICK]", g_themeSlotV[g_activeColorSlot]);
+                            snprintf(vBuf, sizeof(vBuf), "< BRIGHTNESS: %d%% >", g_themeSlotV[g_activeColorSlot]);
                             drawTextHDRight(fb, 1334, textY, vBuf, C(253, 224, 71), false, 560);
                         } else if (r == 5) {
                             drawTextHDRight(fb, 1334, textY, "[PRESS X TO RESTORE DEFAULT]", C(52, 211, 153), false, 560);
@@ -6893,11 +6901,22 @@ int main() {
                         uiText(fb, px + 32, py + 28, g_settingsSubMenu == 2 ? "Highway" : "Fret test", UI_TEXT, UIF_BODY_B);
                         uiText(fb, px + 32, py + 64, g_settingsSubMenu == 2 ? highwayName(fretboardTheme) : "Press the frets to try them",
                                UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, pw - 64);
-                        drawHighwayPreviewCard(fb, px + (pw - 260) / 2, py + 120, 260, 420, fretboardTheme);
                         int liveHeld = g_held.load();
-                        for (int l = 0; l < 5; l++) {
-                            float rcx = (float)(px + 64 + l * 78), rcy = (float)(py + 620);
-                            drawCloneHeroReceptor(fb, rcx, rcy, 32.0f, 14.5f, col[l], bright[l], ((liveHeld >> l) & 1) != 0, true);
+                        if (g_settingsSubMenu == 2) {
+                            drawHighwayPreviewCard(fb, px + (pw - 256) / 2, py + 110, 256, 440, fretboardTheme);
+                            for (int l = 0; l < 5; l++)
+                                drawCloneHeroReceptor(fb, (float)(px + 64 + l * 78), (float)(py + 640), 32.0f, 14.5f, col[l], bright[l],
+                                                      ((liveHeld >> l) & 1) != 0, true);
+                        } else {
+                            // Grandes frettes qui s'allument quand on appuie
+                            for (int l = 0; l < 5; l++) {
+                                bool on = ((liveHeld >> l) & 1) != 0;
+                                int cx = px + 64 + l * 78, cy = py + 300;
+                                if (on) uiDot(fb, cx, cy, 36, col[l]);
+                                drawCloneHeroReceptor(fb, (float)cx, (float)cy, 32.0f, 14.5f, col[l], bright[l], on, true);
+                            }
+                            uiText(fb, px + pw / 2, py + 420, liveHeld ? "Fret detected" : "Waiting for a fret...",
+                                   liveHeld ? UI_OK : UI_TEXT3, UIF_SMALL_B, UI_ALIGN_CENTER);
                         }
                     }
                 }
