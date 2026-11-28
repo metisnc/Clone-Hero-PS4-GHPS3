@@ -29,3 +29,6 @@ Thumbs.db
 *.bak
 .vscode/
 .idea/
+
+# Local CI downloads
+dist/

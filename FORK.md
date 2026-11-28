@@ -7,7 +7,9 @@ Le premier commit de ce dépôt est l'import de ce code sans modification.
 ## Objectifs
 
 1. **Guitare Guitar Hero PS3 (Warriors of Rock) sur PS4** via son dongle USB.
-2. **Interface en français** (avec accents : la police HD actuelle ne couvre que l'ASCII 32–126).
+2. **Interface multilingue** : anglais (conservé) + français, **langue choisie dans les réglages du jeu**
+   et sauvegardée dans `settings.ini`. Les textes passent par une table de traduction (pas de texte en dur),
+   pour pouvoir ajouter d'autres langues plus tard. Accents à prévoir : la police HD actuelle ne couvre que l'ASCII 32–126.
 
 ## Constat de départ (PS4 Pro, FW 13.52, GoldHEN)
 
