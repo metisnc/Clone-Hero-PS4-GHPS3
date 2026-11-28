@@ -631,7 +631,7 @@ static inline int hdHintKey(const char* w, int n) {
     struct K { const char* k; int v; };
     static const K keys[] = {
         {"X", 0}, {"O", 1}, {"TRIANGLE", 2}, {"L1", 3}, {"R1", 4},
-        {"CROSS", 0}, {"CIRCLE", 1},
+        {"CROSS", 0}, {"CIRCLE", 1}, {"TRI", 2},
         {"SQUARE", 12}, {"OPTIONS", 11}, {"UP/DOWN", 10}, {"R2", 13},
     };
     for (const K& k : keys)

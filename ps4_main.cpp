@@ -4524,6 +4524,19 @@ static Mp4VideoPlayer g_mp4Player;
 
 // Graphical PlayStation Button Icon Renderer (Cross, Circle, Triangle, Square)
 static void drawPSButtonIcon(uint32_t* fb, float cx, float cy, float r, char type) {
+    // Guitare USB branchee : pastille de frette a la place du symbole PlayStation
+    // (X = vert, O = rouge, triangle = jaune, carre = Select / Star Power en argent)
+    if (g_hdGuitarHints) {
+        uint32_t gemCol = type == 'X' ? g_hdGemCols[0]
+                        : type == 'O' ? g_hdGemCols[1]
+                        : type == 'T' ? g_hdGemCols[2]
+                                      : C(203, 213, 225);
+        fillEllipseAA(fb, cx, cy + 1.5f, r + 1.5f, r + 1.5f, C(8, 12, 20), 200);
+        fillEllipseAA(fb, cx, cy, r, r, C(16, 20, 24));
+        fillEllipseAA(fb, cx, cy, r * 0.82f, r * 0.82f, gemCol);
+        fillEllipseAA(fb, cx - r * 0.30f, cy - r * 0.30f, r * 0.26f, r * 0.26f, C(255, 255, 255), 150);
+        return;
+    }
     fillEllipseAA(fb, cx, cy + 1.5f, r + 1.5f, r + 1.5f, C(8, 12, 20), 200);
     fillEllipseAA(fb, cx, cy, r, r, C(24, 32, 48));
     if (type == 'X') {
