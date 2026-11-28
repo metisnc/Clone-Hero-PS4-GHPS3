@@ -5,6 +5,7 @@
 // ==============================================================================
 #include <stdint.h>
 #include <stddef.h>
+#include <string.h>
 #include <algorithm>
 
 struct GlyphHD {
@@ -603,7 +604,7 @@ static inline void drawTextHDRaw(uint32_t* fb, int x, int y, const char* str, ui
 }
 
 // Draw clean, razor-sharp anti-aliased TrueType text with crisp micro-shadow contrast over translucent Liquid Glass
-static inline void drawTextHD(uint32_t* fb, int x, int y, const char* str, uint32_t col, bool large = false, int maxPxWidth = 99999) {
+static inline void drawTextHDPlain(uint32_t* fb, int x, int y, const char* str, uint32_t col, bool large = false, int maxPxWidth = 99999) {
     if (!str) return;
     uint32_t lum = ((col >> 16) & 0xFFu) + ((col >> 8) & 0xFFu) + (col & 0xFFu);
     if (large || lum >= 260u) {
@@ -612,16 +613,197 @@ static inline void drawTextHD(uint32_t* fb, int x, int y, const char* str, uint3
     drawTextHDRaw(fb, x, y, str, col, large, maxPxWidth, false);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Aides de commandes "guitare d'abord" : quand une guitare USB est branchee, les symboles de
+// touches entre crochets ([X], [O], [L1/R1], [UP/DOWN], [PRESS X TO START]...) sont remplaces
+// par des pastilles aux couleurs des frettes ou par le nom de la commande guitare.
+// Un crochet sans aucune touche reconnue (ex. un titre "[Live]") est affiche tel quel.
+// ---------------------------------------------------------------------------------------------
+static bool g_hdGuitarHints = false; // mis a jour a chaque image par la boucle principale
+
+enum { HD_GEM_NONE = -1 };
+static const uint32_t g_hdGemCols[5] = { 0xff16c42e, 0xffe41e2a, 0xfff5d00c, 0xff1e76f2, 0xffee740e };
+
+struct HdHintSeg { char text[96]; int gem; }; // gem = -1 : texte, 0..4 : pastille de frette
+
+// Renvoie 0..4 pour une frette, 10 "STRUM", 11 "START", 12 "SELECT", -1 si inconnu
+static inline int hdHintKey(const char* w, int n) {
+    struct K { const char* k; int v; };
+    static const K keys[] = {
+        {"X", 0}, {"O", 1}, {"TRIANGLE", 2}, {"L1", 3}, {"R1", 4},
+        {"SQUARE", 12}, {"OPTIONS", 11}, {"UP/DOWN", 10},
+    };
+    for (const K& k : keys)
+        if ((int)strlen(k.k) == n && strncmp(k.k, w, n) == 0) return k.v;
+    return -1;
+}
+
+static inline void hdHintAddText(HdHintSeg* segs, int& count, int maxSegs, const char* s, int n) {
+    if (n <= 0) return;
+    if (count == 0 || segs[count - 1].gem != HD_GEM_NONE) {
+        if (count >= maxSegs) return;
+        segs[count].gem = HD_GEM_NONE;
+        segs[count].text[0] = 0;
+        count++;
+    }
+    char* t = segs[count - 1].text;
+    size_t len = strlen(t);
+    size_t room = sizeof(segs[0].text) - 1 - len;
+    if ((size_t)n > room) n = (int)room;
+    memcpy(t + len, s, n);
+    t[len + n] = 0;
+}
+
+static inline void hdHintAddKey(HdHintSeg* segs, int& count, int maxSegs, int key) {
+    if (key >= 0 && key <= 4) {
+        if (count >= maxSegs) return;
+        segs[count].gem = key;
+        segs[count].text[0] = 0;
+        count++;
+    } else {
+        const char* label = key == 10 ? "STRUM" : key == 11 ? "START" : "SELECT";
+        hdHintAddText(segs, count, maxSegs, label, (int)strlen(label));
+    }
+}
+
+// Decoupe la chaine ; renvoie false si elle ne contient aucune touche reconnue
+static inline bool hdBuildHint(const char* str, HdHintSeg* segs, int& count, int maxSegs) {
+    count = 0;
+    bool anyKey = false;
+    const char* p = str;
+    while (*p) {
+        const char* open = strchr(p, '[');
+        const char* close = open ? strchr(open, ']') : nullptr;
+        if (!open || !close) { hdHintAddText(segs, count, maxSegs, p, (int)strlen(p)); break; }
+        hdHintAddText(segs, count, maxSegs, p, (int)(open - p));
+
+        // Le crochet contient-il au moins une touche ?
+        bool bracketHasKey = false;
+        for (const char* w = open + 1; w < close; ) {
+            while (w < close && *w == ' ') w++;
+            const char* e = w;
+            while (e < close && *e != ' ') e++;
+            if (hdHintKey(w, (int)(e - w)) >= 0) bracketHasKey = true;
+            for (const char* s = w; s < e; ) {           // morceaux separes par '/'
+                const char* se = s;
+                while (se < e && *se != '/') se++;
+                if (hdHintKey(s, (int)(se - s)) >= 0) bracketHasKey = true;
+                s = (se < e) ? se + 1 : e;
+            }
+            w = e;
+        }
+        if (!bracketHasKey) {
+            hdHintAddText(segs, count, maxSegs, open, (int)(close - open + 1));
+        } else {
+            anyKey = true;
+            for (const char* w = open + 1; w < close; ) {
+                if (*w == ' ') { hdHintAddText(segs, count, maxSegs, " ", 1); w++; continue; }
+                const char* e = w;
+                while (e < close && *e != ' ') e++;
+                int whole = hdHintKey(w, (int)(e - w));
+                if (whole >= 0) {
+                    hdHintAddKey(segs, count, maxSegs, whole);
+                } else {
+                    // "L1/R1" -> deux pastilles ; sinon le mot reste du texte
+                    bool allKnown = true;
+                    for (const char* s = w; s < e; ) {
+                        const char* se = s;
+                        while (se < e && *se != '/') se++;
+                        if (hdHintKey(s, (int)(se - s)) < 0) allKnown = false;
+                        s = (se < e) ? se + 1 : e;
+                    }
+                    if (allKnown && memchr(w, '/', e - w)) {
+                        for (const char* s = w; s < e; ) {
+                            const char* se = s;
+                            while (se < e && *se != '/') se++;
+                            hdHintAddKey(segs, count, maxSegs, hdHintKey(s, (int)(se - s)));
+                            s = (se < e) ? se + 1 : e;
+                        }
+                    } else {
+                        hdHintAddText(segs, count, maxSegs, w, (int)(e - w));
+                    }
+                }
+                w = e;
+            }
+        }
+        p = close + 1;
+    }
+    return anyKey;
+}
+
+static inline int hdGemSize(bool large) { return large ? 30 : 22; }
+
+static inline int hdHintWidth(const HdHintSeg* segs, int count, bool large) {
+    int w = 0;
+    for (int i = 0; i < count; i++)
+        w += (segs[i].gem == HD_GEM_NONE) ? getTextWidthHD(segs[i].text, large) : hdGemSize(large) + 6;
+    return w;
+}
+
+static inline void hdDrawGem(uint32_t* fb, int x, int y, int gem, bool large) {
+    const int d = hdGemSize(large);
+    const int r = d / 2;
+    const int cx = x + 3 + r;
+    const int cy = y + ((large ? 39 : 25) * 52) / 100;
+    const uint32_t c = g_hdGemCols[gem];
+    for (int dy = -r - 1; dy <= r + 1; dy++) {
+        for (int dx = -r - 1; dx <= r + 1; dx++) {
+            int dd = dx * dx + dy * dy;
+            if (dd <= (r - 2) * (r - 2)) {
+                // reflet en haut a gauche pour un rendu "gemme"
+                bool shine = (dx + r / 3) * (dx + r / 3) + (dy + r / 3) * (dy + r / 3) <= (r / 3) * (r / 3);
+                blendPxHD(fb, cx + dx, cy + dy, shine ? 0xffffffff : c, shine ? 150 : 255);
+            } else if (dd <= r * r) {
+                blendPxHD(fb, cx + dx, cy + dy, 0xff101418, 255);   // contour sombre
+            } else if (dd <= (r + 1) * (r + 1)) {
+                blendPxHD(fb, cx + dx, cy + dy, 0xffffffff, 90);    // liseré clair
+            }
+        }
+    }
+}
+
+static inline bool hdTryGuitarHint(uint32_t* fb, int x, int y, const char* str, uint32_t col, bool large,
+                                   int* widthOut) {
+    if (!g_hdGuitarHints || !str || !strchr(str, '[')) return false;
+    HdHintSeg segs[24];
+    int count = 0;
+    if (!hdBuildHint(str, segs, count, 24)) return false;
+    if (widthOut) { *widthOut = hdHintWidth(segs, count, large); return true; }
+    int cx = x;
+    for (int i = 0; i < count; i++) {
+        if (segs[i].gem == HD_GEM_NONE) {
+            drawTextHDPlain(fb, cx, y, segs[i].text, col, large);
+            cx += getTextWidthHD(segs[i].text, large);
+        } else {
+            hdDrawGem(fb, cx, y, segs[i].gem, large);
+            cx += hdGemSize(large) + 6;
+        }
+    }
+    return true;
+}
+
+static inline void drawTextHD(uint32_t* fb, int x, int y, const char* str, uint32_t col, bool large = false, int maxPxWidth = 99999) {
+    if (!str) return;
+    if (hdTryGuitarHint(fb, x, y, str, col, large, nullptr)) return;
+    drawTextHDPlain(fb, x, y, str, col, large, maxPxWidth);
+}
+
+static inline int getTextWidthHDHint(const char* str, bool large) {
+    int w = 0;
+    if (hdTryGuitarHint(nullptr, 0, 0, str, 0, large, &w)) return w;
+    return getTextWidthHD(str, large);
+}
+
 static inline void drawTextHDCentered(uint32_t* fb, int cx, int y, const char* str, uint32_t col, bool large = false, int maxPxWidth = 99999) {
     if (!str) return;
-    int totalW = getTextWidthHD(str, large);
+    int totalW = getTextWidthHDHint(str, large);
     if (totalW > maxPxWidth) totalW = maxPxWidth;
     drawTextHD(fb, cx - totalW / 2, y, str, col, large, maxPxWidth);
 }
 
 static inline void drawTextHDRight(uint32_t* fb, int rightX, int y, const char* str, uint32_t col, bool large = false, int maxPxWidth = 99999) {
     if (!str) return;
-    int totalW = getTextWidthHD(str, large);
+    int totalW = getTextWidthHDHint(str, large);
     if (totalW > maxPxWidth) totalW = maxPxWidth;
     drawTextHD(fb, rightX - totalW, y, str, col, large, maxPxWidth);
 }

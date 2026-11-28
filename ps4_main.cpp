@@ -5129,7 +5129,8 @@ static void* audioThread(void*) {
         int b = pd.buttons;
 
         // Guitare Guitar Hero PS3 (dongle USB) : strum = croix haut/bas, Start = pause partout ;
-        // dans les menus, les frettes reprennent les touches PS3 (vert = X, rouge = O, ...).
+        // dans les menus : vert = X (valider), rouge = O (retour), jaune = triangle,
+        // bleu = L1 / orange = R1 (section precedente / suivante), Select = carre.
         // En jeu, les frettes vont directement aux colonnes (plus bas), sans passer par les
         // profils manette, pour ne pas entrer en conflit avec un remappage.
         GhGuitarState gh = ghGuitarRead();
@@ -5143,8 +5144,9 @@ static void* audioThread(void*) {
                 if (gh.frets & 0x01) b |= ORBIS_PAD_BUTTON_CROSS;
                 if (gh.frets & 0x02) b |= ORBIS_PAD_BUTTON_CIRCLE;
                 if (gh.frets & 0x04) b |= ORBIS_PAD_BUTTON_TRIANGLE;
-                if (gh.frets & 0x08) b |= ORBIS_PAD_BUTTON_SQUARE;
-                if (gh.frets & 0x10) b |= ORBIS_PAD_BUTTON_L1;
+                if (gh.frets & 0x08) b |= ORBIS_PAD_BUTTON_L1;
+                if (gh.frets & 0x10) b |= ORBIS_PAD_BUTTON_R1;
+                if (gh.buttons & GH_BTN_SELECT) b |= ORBIS_PAD_BUTTON_SQUARE;
             }
             // Star Power : bouton Select ou guitare levee (front montant uniquement)
             static bool s_ghPrevSp = false;
@@ -5744,6 +5746,7 @@ int main() {
         // All rendering targets CPU-cached g_workFb for zero uncached video-memory reads!
         uint32_t* fb = g_workFb;
         int pressed = g_uiPressed.exchange(0);
+        g_hdGuitarHints = g_ghConnected.load(); // aides d'ecran en pastilles de frettes si guitare USB
         int state = g_appState.load();
         if (state != STATE_PLAYING && (g_bridgeNeedsCatalogRefresh.exchange(false) || g_rvNeedsCatalogRefresh.exchange(false))) {
             refreshBridgeInstalledFlags();
@@ -8744,6 +8747,14 @@ int main() {
                         // 2D Grid Navigation for Netflix / Stremio / Hulu 4x3 App-Tile Browser
                         const int GRID_COLS = 4;
                         int totalSongs = (int)catalog.size();
+                        // Guitare USB : le strum avance / recule d'une case (pas besoin de gauche / droite)
+                        if (g_ghConnected.load() && (pressed & (ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN))) {
+                            int step = (pressed & ORBIS_PAD_BUTTON_UP) ? -1 : 1;
+                            selectedSong = (selectedSong + step + totalSongs) % totalSongs;
+                            selectedChapterIdx = 0;
+                            g_alphaSidebarCursor = getSongAlphaBucket(catalog[selectedSong]);
+                            pressed &= ~(ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN);
+                        }
                         if ((pressed & ORBIS_PAD_BUTTON_UP) || stickY < 0) {
                             if (selectedSong >= GRID_COLS) {
                                 selectedSong -= GRID_COLS;
