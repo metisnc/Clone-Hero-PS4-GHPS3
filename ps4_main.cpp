@@ -2073,8 +2073,62 @@ static const HighwaySkinDef g_highwaySkins[NUM_HIGHWAYS] = {
     { "FatTony-Fretboard", "FatTony.jpg",           "FatTony-Fretboard.jpg", "FatTony-Fretboard_6586f517.jpg" }
 };
 
+// ---- Pistes personnalisees : toute image .png / .jpg de /data/GH/highways/ (ou de la cle USB) qui
+// ne porte pas le nom d'une piste integree s'ajoute apres les 21 pistes, sous le nom du fichier.
+static std::vector<std::string> g_userHighwayFiles; // chemins complets
+static std::vector<std::string> g_userHighwayNames; // noms affiches (fichier sans extension)
+
+static void scanUserHighways() {
+    g_userHighwayFiles.clear();
+    g_userHighwayNames.clear();
+    std::set<std::string> builtin;
+    auto lower = [](std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; };
+    for (const HighwaySkinDef& d : g_highwaySkins) {
+        builtin.insert(lower(d.fileMain));
+        builtin.insert(lower(d.fileAlt));
+        builtin.insert(lower(d.fileOrig));
+    }
+    const char* dirs[] = { "/data/GH/highways/", "/mnt/usb0/GH/highways/" };
+    for (const char* dir : dirs) {
+        DIR* d = opendir(dir);
+        if (!d) continue;
+        std::vector<std::string> found;
+        struct dirent* ent;
+        while ((ent = readdir(d)) != nullptr) {
+            std::string fn = ent->d_name;
+            if (fn.empty() || fn[0] == '.') continue;
+            std::string lf = lower(fn);
+            size_t dot = lf.rfind('.');
+            if (dot == std::string::npos) continue;
+            std::string ext = lf.substr(dot);
+            if (ext != ".png" && ext != ".jpg" && ext != ".jpeg") continue;
+            if (builtin.count(lf)) continue;
+            found.push_back(fn);
+        }
+        closedir(d);
+        std::sort(found.begin(), found.end());
+        for (const std::string& fn : found) {
+            g_userHighwayFiles.push_back(std::string(dir) + fn);
+            g_userHighwayNames.push_back(fn.substr(0, fn.rfind('.')));
+        }
+    }
+}
+
+static inline int numHighways() { return NUM_HIGHWAYS + (int)g_userHighwayFiles.size(); }
+static inline const char* highwayName(int idx) {
+    if (idx >= NUM_HIGHWAYS && idx < numHighways()) return g_userHighwayNames[idx - NUM_HIGHWAYS].c_str();
+    return g_highwaySkins[((idx % NUM_HIGHWAYS) + NUM_HIGHWAYS) % NUM_HIGHWAYS].name;
+}
+
 static bool loadHighwayTextureFile(int skinIdx, unsigned char** outRgba, int* outW, int* outH) {
     *outRgba = nullptr; *outW = 0; *outH = 0;
+    if (skinIdx >= NUM_HIGHWAYS && skinIdx < numHighways()) { // piste personnalisee
+        int w = 0, h = 0, ch = 0;
+        unsigned char* data = stbi_load(g_userHighwayFiles[skinIdx - NUM_HIGHWAYS].c_str(), &w, &h, &ch, 4);
+        if (data && w > 0 && h > 0) { *outRgba = data; *outW = w; *outH = h; return true; }
+        if (data) stbi_image_free(data);
+        return false;
+    }
     if (skinIdx < 0 || skinIdx >= NUM_HIGHWAYS || skinIdx == 5) return false; // 5 = Transparent
 
     const char* dirs[] = {
@@ -2312,7 +2366,7 @@ static bool loadBackgroundToFb(uint32_t* fb, const std::string& path) {
 }
 
 static void buildStageCaches(const char* songBgPath = nullptr, int theme = 0) {
-    theme = ((theme % NUM_HIGHWAYS) + NUM_HIGHWAYS) % NUM_HIGHWAYS;
+    theme = ((theme % numHighways()) + numHighways()) % numHighways();
     bool loadedCustomBg = false;
     std::vector<std::string> bgCandidates;
     if (songBgPath && strlen(songBgPath) > 0) bgCandidates.push_back(songBgPath);
@@ -4385,9 +4439,9 @@ static int pickRandomHighwayIndex(int currentIdx) {
         srand((unsigned int)(time(nullptr) ^ clock() ^ 0xA5A5u));
         seeded = true;
     }
-    if (NUM_HIGHWAYS <= 1) return 0;
-    int next = rand() % NUM_HIGHWAYS;
-    if (next == currentIdx) next = (next + 1 + (rand() % (NUM_HIGHWAYS - 1))) % NUM_HIGHWAYS;
+    if (numHighways() <= 1) return 0;
+    int next = rand() % numHighways();
+    if (next == currentIdx) next = (next + 1 + (rand() % (numHighways() - 1))) % numHighways();
     return next;
 }
 
@@ -4871,7 +4925,7 @@ static void loadUserSettings() {
         std::string k = trimStr(line);
         std::string vStr = trimStr(eq + 1);
         int val = atoi(vStr.c_str());
-        if (k == "highway_theme") fretboardTheme = std::clamp(val, 0, NUM_HIGHWAYS - 1);
+        if (k == "highway_theme") fretboardTheme = std::clamp(val, 0, numHighways() - 1);
         else if (k == "random_highway") g_randomHighwayEachSong = (val != 0);
         else if (k == "tap_mode") g_tapMode.store(val != 0);
         else if (k == "calib_ms") g_calibMs.store(std::clamp(val, -250, 250));
@@ -5720,6 +5774,7 @@ int main() {
 
     initGuitarFlubSounds();
     initCrowdCheerSound();
+    scanUserHighways(); // pistes personnalisees de /data/GH/highways (avant le chargement des reglages)
     loadUserSettings();
     loadSongPlayStats();
     initStarLookups();
@@ -6109,7 +6164,7 @@ int main() {
                     saveUserSettings();
                     scanBannerTimer = 150;
                     snprintf(scanBannerText, sizeof(scanBannerText), "RANDOM HIGHWAY: [%d/%d] %s",
-                             fretboardTheme + 1, NUM_HIGHWAYS, g_highwaySkins[fretboardTheme].name);
+                             fretboardTheme + 1, numHighways(), highwayName(fretboardTheme));
                 }
                 if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
                     if (g_settingsSubMenu == 1) {
@@ -6268,8 +6323,8 @@ int main() {
                 else if (g_settingsSubMenu == 2) {
                     if (settingsCursor == 0) { // 1. Highway Skin
                         if ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) || stickX != 0) {
-                            int delta = ((pressed & ORBIS_PAD_BUTTON_LEFT) || stickX < 0) ? (NUM_HIGHWAYS - 1) : 1;
-                            fretboardTheme = (fretboardTheme + delta) % NUM_HIGHWAYS;
+                            int delta = ((pressed & ORBIS_PAD_BUTTON_LEFT) || stickX < 0) ? (numHighways() - 1) : 1;
+                            fretboardTheme = (fretboardTheme + delta) % numHighways();
                             buildStageCaches(nullptr, fretboardTheme);
                             saveUserSettings();
                         }
@@ -6661,7 +6716,7 @@ int main() {
 
                         if (r == 0) {
                             char themeVal[96];
-                            snprintf(themeVal, sizeof(themeVal), "< [%d/%d] %s >", fretboardTheme + 1, NUM_HIGHWAYS, g_highwaySkins[fretboardTheme].name);
+                            snprintf(themeVal, sizeof(themeVal), "< [%d/%d] %s >", fretboardTheme + 1, numHighways(), highwayName(fretboardTheme));
                             drawTextHDRight(fb, 1334, textY, themeVal, g_themeTrimSecondary, false, 560);
                         } else if (r == 1) {
                             drawTextHDRight(fb, 1334, textY, g_randomHighwayEachSong ? "< ON (RANDOM PER SONG) >" : "< OFF (KEEP SELECTED) >",
@@ -6813,7 +6868,7 @@ int main() {
                     borderRect(fb, 1400, 456, 440, 442, 2, lerpCol(g_themeBgSecondary, C(12, 20, 34), 120), g_themeTrimPrimary);
                     drawTextHDCentered(fb, 1620, 468, "HIGHWAY & FRET TESTER", g_themeTrimPrimary, false, 400);
                     drawHighwayPreviewCard(fb, 1515, 500, 210, 224, fretboardTheme);
-                    drawTextHDCentered(fb, 1620, 734, g_highwaySkins[fretboardTheme].name, g_themeTrimSecondary, false, 400);
+                    drawTextHDCentered(fb, 1620, 734, highwayName(fretboardTheme), g_themeTrimSecondary, false, 400);
 
                     int liveHeld = g_held.load();
                     for (int l = 0; l < 5; l++) {
@@ -8656,7 +8711,7 @@ int main() {
                                 showSongOptionsModal = false;
                                 scanBannerTimer = 150;
                                 snprintf(scanBannerText, sizeof(scanBannerText), "HIGHWAY: [%d/%d] %s",
-                                         fretboardTheme + 1, NUM_HIGHWAYS, g_highwaySkins[fretboardTheme].name);
+                                         fretboardTheme + 1, numHighways(), highwayName(fretboardTheme));
                             } else if (songOptionsCursor == 3) {
                                 // Delete Song Folder & Files from PS4 Storage
                                 confirmDeleteSongPrompt = true;
@@ -8948,7 +9003,7 @@ int main() {
                               lerpCol(g_themeBgSecondary, C(12, 24, 42), 130), g_themeTrimSecondary, 2);
             char hwyHeader[96];
             snprintf(hwyHeader, sizeof(hwyHeader), "HIGHWAY [%d/%d]: %s   •   %s",
-                     fretboardTheme + 1, NUM_HIGHWAYS, g_highwaySkins[fretboardTheme].name,
+                     fretboardTheme + 1, numHighways(), highwayName(fretboardTheme),
                      g_tapMode.load() ? "ALL-TAPS" : "STRUM MODE");
             drawTextHDCentered(fb, 995, 25, hwyHeader, g_themeTrimSecondary, false, 660);
 
