@@ -91,20 +91,36 @@ static inline std::string& trScratch() {
 // Fait correspondre "in" au modele "fmt" ; remplit caps avec les valeurs. Avec retour arriere :
 // si le texte qui suit une valeur apparait plusieurs fois ("0-9 (NUMERICAL) (14 SONGS)"), chaque
 // position est essayee jusqu'a ce que la suite du modele corresponde.
+// Une valeur numerique (%d, %+d, %.1f, %zu...) doit ressembler a un nombre
+static inline bool trIsNumber(const char* s, size_t n) {
+    if (n == 0) return false;
+    size_t i = 0;
+    if (s[0] == '+' || s[0] == '-') i++;
+    if (i >= n) return false;
+    for (; i < n; i++) if (!((s[i] >= '0' && s[i] <= '9') || s[i] == '.')) return false;
+    return true;
+}
+
 static bool trMatchRec(const char* f, const char* s, std::vector<std::string>& caps, int depth) {
     if (depth > 12) return false;
     while (*f) {
         int sl = trSpecLen(f);
         if (sl) {
+            const bool numeric = strchr("diufFeEgGxX", f[sl - 1]) != nullptr;
             f += sl;
             // texte litteral qui suit le specificateur (jusqu'au prochain specificateur)
             const char* litEnd = f;
             while (*litEnd && !trSpecLen(litEnd)) { if (litEnd[0] == '%' && litEnd[1] == '%') litEnd += 2; else litEnd++; }
             size_t litLen = (size_t)(litEnd - f);
             if (litLen == 0) {
-                if (*f == 0) { caps.emplace_back(s); return true; } // valeur finale : tout le reste
+                if (*f == 0) { // valeur finale : tout le reste
+                    if (numeric && !trIsNumber(s, strlen(s))) return false;
+                    caps.emplace_back(s);
+                    return true;
+                }
                 const char* e = s;                                     // deux valeurs collees : un mot
                 while (*e && *e != ' ') e++;
+                if (numeric && !trIsNumber(s, (size_t)(e - s))) return false;
                 caps.emplace_back(s, e - s);
                 s = e;
                 continue;
@@ -112,6 +128,7 @@ static bool trMatchRec(const char* f, const char* s, std::vector<std::string>& c
             std::string lit(f, litLen);
             for (size_t k = lit.find("%%"); k != std::string::npos; k = lit.find("%%", k + 1)) lit.erase(k, 1);
             for (const char* hit = strstr(s, lit.c_str()); hit; hit = strstr(hit + 1, lit.c_str())) {
+                if (numeric && !trIsNumber(s, (size_t)(hit - s))) continue;
                 size_t mark = caps.size();
                 caps.emplace_back(s, hit - s);
                 if (trMatchRec(litEnd, hit + lit.size(), caps, depth + 1)) return true;
