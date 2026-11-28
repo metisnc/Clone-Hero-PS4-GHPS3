@@ -438,6 +438,33 @@ static const TrEntry g_trFr[] = {
     // Langue
     { "LANGUAGE: %s", "LANGUE : %s" },
 
+    // ---------------------------------------------------------------- Interface Studio : menu principal
+    { "PS4 GUITAR EDITION", "ÉDITION GUITARE PS4" },
+    { "Quickplay", "Partie rapide" },
+    { "Enchor.us store", "Boutique Enchor.us" },
+    { "Rhythmverse store", "Boutique Rhythmverse" },
+    { "Animated backgrounds", "Fonds animés" },
+    { "Settings", "Réglages" },
+    { "Quit", "Quitter" },
+    { "%d songs in your library", "%d morceaux dans ta bibliothèque" },
+    { "Download community charts", "Télécharger des morceaux de la communauté" },
+    { "Download from rhythmverse.co", "Télécharger depuis rhythmverse.co" },
+    { "Live video backgrounds", "Vidéos de fond animées" },
+    { "Calibration, language, display", "Calibrage, langue, affichage" },
+    { "Back to the PS4 home screen", "Retour à l'écran d'accueil de la PS4" },
+    { "SELECTED SONG", "MORCEAU SÉLECTIONNÉ" },
+    { "No songs yet", "Aucun morceau pour l'instant" },
+    { "Add songs to /data/GH or use a store", "Ajoute des morceaux dans /data/GH ou passe par une boutique" },
+    { "Not played yet", "Pas encore joué" },
+    { "Best score", "Meilleur score" },
+    { "Accuracy", "Précision" },
+    { "Plays", "Parties" },
+    { "USB guitar connected", "Guitare USB connectée" },
+    { "No USB guitar", "Pas de guitare USB" },
+    { "Select", "Choisir" },
+    { "Navigate", "Naviguer" },
+    { "Change background", "Changer de fond" },
+
     // ---------------------------------------------------------------- Complements (retours de test)
     // Mots de touches (aussi utilises a l'interieur des crochets, voir lang.h)
     { "LEFT", "GAUCHE" }, { "RIGHT", "DROITE" }, { "UP", "HAUT" }, { "DOWN", "BAS" },

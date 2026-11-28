@@ -5416,6 +5416,9 @@ static void renderMenuBackdrop(uint32_t* fb, int darkenAlpha = 22) {
     gradRectV(fb, 0, 0, W, H, g_themeBgPrimary, g_themeBgSecondary);
 }
 
+// Interface "Studio" (refonte graphique) : composants et ecrans
+#include "ui_studio.h"
+
 // ---------------------------------------------------------------- Load Song & Difficulty
 static bool startSongSession(const SongEntry& se, int diffIdx, double customStartSec, Chart& chart, Game& game) {
     g_appState.store(STATE_TRACKLIST);
@@ -6052,47 +6055,8 @@ int main() {
                 }
             }
 
-            // Live 1080p60 MP4 Background Video (20 Real NASA/ESA Space & Galaxies or User MP4s)
-            renderMenuBackdrop(fb);
-
-            // Scaled Official-Style 3D Metallic "CLONE HERO" Logo above the QUICKPLAY button on the left
-            drawOfficialCloneHeroLogo(fb, 336, 36);
-
-            // Left Menu Stack (6 Items below the Clone Hero Logo)
-            for (int i = 0; i < 6; i++) {
-                int by = 248 + i * 72;
-                bool isSel = (i == mainMenuCursor);
-                if (isSel) {
-                    drawSlantedButton(fb, 96, by, 480, 58, 0.16f, C(250, 250, 252), g_themeTrimPrimary, 3);
-                    drawTextHD(fb, 142, by + 15, mainMenuLabels[i], C(14, 18, 28), false, 410);
-                } else {
-                    bool isStore = (i == 1 || i == 2 || i == 3);
-                    uint32_t storeCol = (i == 3) ? C(168, 85, 247) : C(52, 211, 153);
-                    uint32_t storeTxt = (i == 3) ? C(233, 213, 255) : C(167, 243, 208);
-                    drawSlantedButton(fb, 96, by, 480, 58, 0.16f,
-                                      lerpCol(g_themeBgSecondary, C(12, 24, 42), 130),
-                                      isStore ? storeCol : g_themeTrimSecondary, 2);
-                    drawTextHD(fb, 142, by + 15, mainMenuLabels[i],
-                               isStore ? storeTxt : C(226, 232, 240), false, 410);
-                }
-            }
-
-            // Top Right Version + Creator Tag ("by rieuxmin") & Compact Now Playing Card
-            char buildCreatorBuf[96];
-            snprintf(buildCreatorBuf, sizeof(buildCreatorBuf), "%s  •  by rieuxmin", BUILD_FULL_STR);
-            drawTextHDRight(fb, W - 48, 34, buildCreatorBuf, g_themeTrimPrimary, false);
-            drawTextHDRight(fb, W - 48, 176,
-                            g_ghConnected.load() ? "USB GUITAR: CONNECTED" : "USB GUITAR: NOT DETECTED",
-                            g_ghConnected.load() ? C(52, 211, 153) : C(148, 163, 184), false);
-            borderRect(fb, W - 472, 68, 424, 96, 2,
-                       lerpCol(g_themeBgSecondary, C(12, 20, 34), 125), g_themeTrimPrimary);
-            if (!catalog.empty()) {
-                const SongEntry& previewSong = catalog[selectedSong];
-                drawTextHD(fb, W - 452, 78, previewSong.title.c_str(), C(255, 255, 255), false, 388);
-                drawTextHD(fb, W - 452, 108, previewSong.artist.c_str(), C(186, 200, 218), false, 388);
-            }
-            rect(fb, W - 452, 146, 388, 4, C(28, 42, 64));
-            rect(fb, W - 452, 146, 180, 4, g_themeTrimSecondary);
+            // Interface Studio : menu, vitrine du morceau selectionne, aides (ui_studio.h)
+            drawStudioMainMenu(fb, catalog, selectedSong, mainMenuCursor);
 
             flip();
             continue;
