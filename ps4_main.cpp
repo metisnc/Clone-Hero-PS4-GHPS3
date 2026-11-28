@@ -1180,9 +1180,10 @@ static uint32_t g_themeHighwayTint   = 0xFF1E293Bu;
 static uint32_t g_themeReceptorGlow  = 0xFF38BDF8u;
 
 static bool g_flubSoundEnabled   = true;
-static int  g_songBrowserStyle   = 1; // 1 = Netflix/Stremio App-Tile Grid, 0 = Original Classic Wheel List
+static int  g_songBrowserStyle   = 0; // 0 = liste classique (par defaut), 1 = grille de vignettes
 // Avec une guitare USB branchee, la liste (roue classique) est imposee : elle se parcourt au strum
-static inline int effectiveSongBrowserStyle() { return g_ghConnected.load() ? 0 : g_songBrowserStyle; }
+// L'affichage ne depend que du reglage (et plus de la guitare : l'eteindre faisait basculer la liste)
+static inline int effectiveSongBrowserStyle() { return g_songBrowserStyle; }
 
 static uint32_t hsvToRgbCol(int hDeg, int sPct, int vPct) {
     float h = (float)(((hDeg % 360) + 360) % 360);
@@ -6970,15 +6971,10 @@ int main() {
                             snprintf(dfBuf, sizeof(dfBuf), "< %s >", diffNames[selectedDiff]);
                             drawTextHDRight(fb, 1334, textY, dfBuf, diffCols[selectedDiff], false, 560);
                         } else if (r == 3) {
-                            if (g_ghConnected.load()) {
-                                drawTextHDRight(fb, 1334, textY, "CLASSIC WHEEL LIST (AUTO: USB GUITAR)",
-                                                C(52, 211, 153), false, 560);
-                            } else {
-                                drawTextHDRight(fb, 1334, textY,
-                                                (g_songBrowserStyle == 1) ? "< APP-TILE GRID (NETFLIX / STREMIO) >"
-                                                                          : "< CLASSIC WHEEL LIST >",
-                                                (g_songBrowserStyle == 1) ? C(56, 189, 248) : C(253, 224, 71), false, 560);
-                            }
+                            drawTextHDRight(fb, 1334, textY,
+                                            (g_songBrowserStyle == 1) ? "< APP-TILE GRID (NETFLIX / STREMIO) >"
+                                                                      : "< CLASSIC WHEEL LIST >",
+                                            (g_songBrowserStyle == 1) ? C(56, 189, 248) : C(253, 224, 71), false, 560);
                         } else if (r == 4) {
                             char mapVal[96];
                             snprintf(mapVal, sizeof(mapVal), "< %s >", controllerPresetNames[controllerPreset]);

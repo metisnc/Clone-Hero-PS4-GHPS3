@@ -18,6 +18,7 @@
 #include <string.h>
 #include <string>
 #include <vector>
+#include <algorithm>
 
 enum { LANG_EN = 0, LANG_FR = 1, LANG_COUNT = 2 };
 static int g_language = LANG_EN;
@@ -66,6 +67,16 @@ static void trInit() {
         while (g_trIndex[h] >= 0) h = (h + 1) & (TR_HASH_SIZE - 1);
         g_trIndex[h] = (int16_t)i;
     }
+    // Les modeles les plus precis (le plus de texte fixe) sont essayes en premier : sinon un modele
+    // generique comme "%s   •   %s" capterait des textes qui ont leur propre traduction.
+    auto literalLen = [](const char* fmt) {
+        int len = 0;
+        for (const char* q = fmt; *q; ) { int sl = trSpecLen(q); if (sl) q += sl; else { len++; q++; } }
+        return len;
+    };
+    std::stable_sort(g_trPatterns.begin(), g_trPatterns.end(), [&](const TrPattern& a, const TrPattern& b) {
+        return literalLen(a.e->en) > literalLen(b.e->en);
+    });
     g_trReady = true;
 }
 
