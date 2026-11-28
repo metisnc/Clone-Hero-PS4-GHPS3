@@ -4642,8 +4642,7 @@ static const char* inputLogMask(int m, char* buf) {
 static void inputLogf(const char* fmt, ...) {
     if (!g_inputLog) return;
     va_list ap; va_start(ap, fmt); vfprintf(g_inputLog, fmt, ap); va_end(ap);
-    fputc('
-', g_inputLog);
+    fputc('\n', g_inputLog);
     fflush(g_inputLog);
 }
 
