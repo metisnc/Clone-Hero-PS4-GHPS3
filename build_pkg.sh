@@ -356,9 +356,12 @@ clang --target=x86_64-pc-freebsd12-elf -fPIC -O3 -msse4.1 -ffast-math -w \
 
 rm -f "$BUILD_DIR/ps4_main.o" "$BUILD_DIR/hero.elf" "$BUILD_DIR/hero.oelf"
 
+# Version du fork : commit court affiche dans le menu principal (ex. "BUILD v1.63-gh aa2890f")
+GIT_SHORT_SHA="$(git -C "$SCRIPT_DIR" rev-parse --short HEAD 2>/dev/null || echo local)"
+
 clang++ --target=x86_64-pc-freebsd12-elf -std=c++17 -fPIC -O3 -msse4.1 -ffast-math -fno-exceptions -fno-rtti \
     -DBUILD_VERSION_STR="\"v${BUILD_VER}\"" \
-    -DBUILD_FULL_STR="\"BUILD v${BUILD_VER}\"" \
+    -DBUILD_FULL_STR="\"BUILD v${BUILD_VER}-gh ${GIT_SHORT_SHA}\"" \
     -DHAVE_BEARSSL=1 \
     -DHAVE_OPENH264=1 \
     -isysroot "$OO_PS4_TOOLCHAIN" \
