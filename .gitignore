@@ -1,0 +1,31 @@
+# OpenOrbis Compilation Objects & Intermediate Build Artifacts
+build/
+*.o
+*.elf
+*.oelf
+*.bin
+*.prx
+
+# PKG Binaries (Use GitHub Releases to distribute large .pkg files!)
+*.pkg
+
+# Cached external libraries (downloaded automatically by build_pkg.sh)
+opus-1.4/
+opus-1.4.tar.gz
+stb_vorbis.c
+dr_mp3.h
+dr_flac.h
+dr_wav.h
+
+# Zip files & Archives
+*.zip
+*.tar
+*.gz
+
+# System / Editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.bak
+.vscode/
+.idea/
