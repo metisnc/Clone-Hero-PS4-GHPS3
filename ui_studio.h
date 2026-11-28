@@ -663,4 +663,70 @@ static void drawStudioResults(uint32_t* fb, const Chart& chart, const Game& g, i
     uiHintBar(fb, UI_MARGIN, H - 92, hints, 4);
 }
 
+// ---------------------------------------------------------------- Reglages
+// En-tete : titre + onglets (pastilles), etat de la guitare
+static void drawStudioSettingsHeader(uint32_t* fb, int activeTab) {
+    uiPageBackground(fb);
+    uiText(fb, 80, 30, "Settings", UI_TEXT, UIF_HEADING);
+    uiGuitarStatus(fb, W - 80, 42);
+    static const char* tabs[6] = { "Themes", "Videos", "Highways", "Audio", "Controls", "Guide" };
+    int x = 80;
+    const int y = 82, h = 40;
+    x += uiDrawKey(fb, x, y + h / 2, 'L') + 16; // L1/R1 (bleu/orange a la guitare) : onglet precedent / suivant
+    for (int t = 0; t < 6; t++) {
+        int tw = uiTextWidth(tabs[t], UIF_BODY_B) + 44;
+        bool act = (t == activeTab);
+        if (act) uiRoundRect(fb, x, y, tw, h, 20, UI_SURF_HI);
+        uiText(fb, x + tw / 2, y + (h - uiLineHeight(UIF_BODY_B)) / 2, tabs[t], act ? UI_TEXT : UI_TEXT3, UIF_BODY_B,
+               UI_ALIGN_CENTER);
+        if (act) uiRoundRect(fb, x + 18, y + h - 4, tw - 36, 3, 1, uiAccent());
+        x += tw + 8;
+    }
+}
+
+// Fond d'une ligne de reglage (seule la selection est surlignee)
+static void uiSettingsRowBg(uint32_t* fb, int x, int y, int w, int h, bool sel, bool listening) {
+    if (listening) {
+        uiRoundRect(fb, x, y, w, h, 12, 0xFF4A2340u);
+        uiRoundRect(fb, x, y + 12, 5, h - 24, 2, 0xFFF472B6u);
+    } else if (sel) {
+        uiRoundRect(fb, x, y, w, h, 12, UI_SURF_HI);
+        uiRoundRect(fb, x, y + 12, 5, h - 24, 2, uiAccent());
+    }
+}
+
+// Libelle de reglage : traduit, sans le numero "1. " en tete, centre verticalement sur la ligne
+static void uiSettingsLabel(uint32_t* fb, int x, int textY, const char* s, bool sel) {
+    s = hdTr(s);
+    if (!s) return;
+    const char* p = s;
+    while (*p >= '0' && *p <= '9') p++;
+    if (p != s && p[0] == '.' && p[1] == ' ') s = p + 2;
+    uiText(fb, x, textY + 14 - uiLineHeight(UIF_BODY) / 2, s, sel ? UI_TEXT : UI_TEXT2, sel ? UIF_BODY_B : UIF_BODY,
+           UI_ALIGN_LEFT, 680);
+}
+
+// Valeur de reglage, alignee a droite
+static void uiSettingsValue(uint32_t* fb, int rightX, int textY, const char* s, bool sel) {
+    uiText(fb, rightX, textY + 14 - uiLineHeight(UIF_BODY) / 2, s, sel ? uiAccent() : UI_TEXT3, UIF_BODY,
+           UI_ALIGN_RIGHT, 560);
+}
+
+// Onglet Guide : cartes, barres d'accent et textes
+static void uiGuideCard(uint32_t* fb, int x, int y, int w, int h) { uiRoundRect(fb, x, y, w, h, 20, UI_SURF); }
+static void uiGuideBox(uint32_t* fb, int x, int y, int w, int h) {
+    if (w <= 12) uiRoundRect(fb, x, y + 4, 5, h - 8, 2, uiAccent());   // barre d'accent du titre
+    else uiRoundRect(fb, x, y, w, h, 10, UI_BG1);                       // encadre de commande
+}
+static void uiGuideText(uint32_t* fb, int x, int y, const char* s, bool title) {
+    uiText(fb, x, y, s, title ? UI_TEXT : UI_TEXT2, title ? UIF_BODY_B : UIF_SMALL, UI_ALIGN_LEFT, 1700);
+}
+
+// Message temporaire en bas de page
+static void uiToast(uint32_t* fb, const char* text, int y = 900) {
+    int tw = uiTextWidth(text, UIF_BODY) + 60;
+    uiRoundRect(fb, W / 2 - tw / 2, y, tw, 56, 14, UI_SURF_HI);
+    uiText(fb, W / 2, y + 14, text, UI_TEXT, UIF_BODY, UI_ALIGN_CENTER);
+}
+
 #endif // UI_STUDIO_H

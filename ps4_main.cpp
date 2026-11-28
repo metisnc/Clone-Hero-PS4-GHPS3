@@ -6649,38 +6649,7 @@ int main() {
                 continue;
             }
 
-            renderMenuBackdrop(fb);
-
-            // Top Header Bar
-            rect(fb, 0, 0, W, 68, lerpCol(g_themeBgSecondary, C(9, 14, 26), 110));
-            hline(fb, 0, W, 68, 2, g_themeTrimPrimary);
-            drawTextHD(fb, 80, 16, "SETTINGS & STUDIO DASHBOARD", C(255, 255, 255), true);
-            drawTextHDRight(fb, W - 70, 20, BUILD_FULL_STR, g_themeTrimPrimary, false);
-
-            // 6 Sub-Menu Navigation Tabs across x = 80..1840 (width 282px each, NO truncations!)
-            const char* const subMenuTitles[6] = {
-                "[L1] THEMES",
-                "VIDEOS",
-                "HIGHWAYS",
-                "AUDIO",
-                "CONTROLS",
-                "GUIDE [R1]"
-            };
-            for (int m = 0; m < 6; m++) {
-                int tabX = 80 + m * 294;
-                int tabY = 78;
-                int tabW = 282;
-                int tabH = 40;
-                bool isTabActive = (m == g_settingsSubMenu);
-                borderRect(fb, tabX, tabY, tabW, tabH, isTabActive ? 2 : 1,
-                           isTabActive ? lerpCol(g_themeBgPrimary, C(24, 46, 82), 160) : lerpCol(g_themeBgSecondary, C(10, 16, 28), 120),
-                           isTabActive ? g_themeTrimPrimary : C(40, 56, 78));
-                if (isTabActive) {
-                    hline(fb, tabX + 4, tabX + tabW - 4, tabY + tabH - 3, 3, g_themeTrimSecondary);
-                }
-                drawTextHDCentered(fb, tabX + tabW / 2, tabY + 9, subMenuTitles[m],
-                                   isTabActive ? C(255, 255, 255) : C(148, 163, 184), false, tabW - 16);
-            }
+            drawStudioSettingsHeader(fb, g_settingsSubMenu); // Interface Studio (ui_studio.h)
 
             const uint32_t laneAccentCols[5] = {
                 C(74, 245, 96), C(255, 82, 92), C(255, 242, 75), C(96, 175, 255), C(255, 168, 56)
@@ -6691,6 +6660,9 @@ int main() {
             // Aligned with active theme (g_themeBgPrimary, g_themeBgSecondary, g_themeTrimPrimary, g_themeTrimSecondary)
             // ----------------------------------------------------------------
             if (g_settingsSubMenu == 5) {
+#define drawLiquidGlassModal(fb_, x_, y_, w_, h_, ...) uiGuideCard(fb_, x_, y_, w_, h_)
+#define drawLiquidGlassBox(fb_, x_, y_, w_, h_, ...) uiGuideBox(fb_, x_, y_, w_, h_)
+#define drawTextHD(fb_, x_, y_, s_, col_, large_, ...) uiGuideText(fb_, x_, y_, s_, large_)
                 uint32_t guideGlassBase = lerpCol(g_themeBgSecondary, C(10, 18, 34), 115);
                 uint32_t guideCardFill  = lerpCol(g_themeBgPrimary, C(14, 24, 46), 130);
 
@@ -6724,6 +6696,9 @@ int main() {
                 drawTextHD(fb, 112, 778, "• Browser Layout Toggle: Switch between App-Tile Grid and Classic Wheel in Tab 5 (Controls) or via [OPTIONS].", g_themeFontSecondary, false, 1700);
                 drawTextHD(fb, 112, 809, "• Custom Remapping: In Tab 5 (Controls), select any Fret Lane and press [X] or [LEFT/RIGHT] to bind buttons.", C(253, 224, 71), false, 1700);
                 drawTextHD(fb, 112, 840, "• Theme Studio: In Tab 1 (Themes), customize all 8 UI color slots or choose from 12 macOS Liquid Glass presets!", C(52, 211, 153), false, 1700);
+#undef drawLiquidGlassModal
+#undef drawLiquidGlassBox
+#undef drawTextHD
             } else {
                 curSubMenuRows = subMenuCounts[g_settingsSubMenu];
                 if (curSubMenuRows > 0) {
@@ -6734,20 +6709,15 @@ int main() {
                 int rowPitch = (curSubMenuRows > 8) ? 68 : 74;
                 int rowH     = (curSubMenuRows > 8) ? 58 : 64;
 
-                // Render Rows for Active Sub-Menu (strictly non-overlapping label/value columns!)
+                // Render Rows for Active Sub-Menu : dessin redirige vers l'interface Studio (ui_studio.h)
+#define drawTextHD(fb_, x_, y_, s_, ...) uiSettingsLabel(fb_, x_, y_, s_, isSel)
+#define drawTextHDRight(fb_, x_, y_, s_, ...) uiSettingsValue(fb_, x_, y_, s_, isSel)
                 for (int r = 0; r < curSubMenuRows; r++) {
                     int by = 128 + r * rowPitch;
                     bool isSel = (r == settingsCursor);
                     bool isListeningRow = (g_settingsSubMenu == 4 && r >= 5 && r <= 9 && g_remapListeningLane == (r - 5));
 
-                    uint32_t fillCol = isListeningRow
-                        ? C(58, 24, 48)
-                        : (isSel ? lerpCol(g_themeBgPrimary, C(18, 34, 62), 120)
-                                 : lerpCol(g_themeBgSecondary, C(12, 20, 36), 140));
-                    uint32_t brdCol = isListeningRow
-                        ? C(244, 114, 182)
-                        : (isSel ? g_themeTrimPrimary : C(34, 50, 74));
-                    borderRect(fb, 80, by, 1280, rowH, isSel ? 3 : 1, fillCol, brdCol);
+                    uiSettingsRowBg(fb, 80, by, 1280, rowH, isSel, isListeningRow);
 
                     int labelX = 106;
                     int textY  = by + (rowH - 28) / 2;
@@ -6959,6 +6929,8 @@ int main() {
                     }
                 }
 
+#undef drawTextHD
+#undef drawTextHDRight
                 // ------------------------------------------------------------
                 // RIGHT SIDEBAR: THEME STUDIO VS HIGHWAY TESTER (y = 128..898, Zero Overlap with Top Tabs!)
                 // ------------------------------------------------------------
@@ -7061,19 +7033,16 @@ int main() {
                                    g_themeTrimSecondary, false, ddw - 60);
             }
 
-            // Bottom Floating Translucent Liquid Glass Footer Dock
-            drawLiquidGlassBox(fb, 24, H - 62, W - 48, 52, 16,
-                               lerpCol(g_themeBgSecondary, C(8, 16, 28), 110), g_themeTrimPrimary, 155, 2);
-            drawTextHDCentered(fb, W / 2, H - 46,
-                               "[L1/R1] TAB   [UP/DOWN] ROW   [LEFT/RIGHT] ADJUST   [X] OPEN DROPDOWN / SELECT   [SQUARE] VIDEO VIEWER & DELETE   [O] BACK",
-                               g_themeTrimSecondary, false, 1840);
+            {
+                static const UiHint hints[] = { {'L', "Tab"}, {'U', "Row"}, {'H', "Adjust"}, {'X', "Select"}, {'S', "Video viewer"}, {'O', "Back"} };
+                uiHintBar(fb, 80, H - 80, hints, 6);
+            }
 
             drawCalibWizard(fb);
 
             if (scanBannerTimer > 0) {
                 scanBannerTimer--;
-                borderRect(fb, 460, 946, 1000, 52, 2, C(6, 42, 28), C(52, 211, 153));
-                drawTextHDCentered(fb, 960, 958, scanBannerText, C(167, 243, 208), false, 960);
+                uiToast(fb, scanBannerText);
             }
 
             flip();
