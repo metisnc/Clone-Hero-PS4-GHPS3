@@ -85,7 +85,8 @@ static int uiDrawKey(uint32_t* fb, int x, int cy, char key) {
     // Touches textuelles : petite pastille arrondie avec le nom
     const char* txt = key == 'U' ? (g_hdGuitarHints ? "STRUM" : "\xE2\x86\x91\xE2\x86\x93")
                     : key == 'L' ? "L1 R1" : key == 'P' ? (g_hdGuitarHints ? "START" : "OPTIONS")
-                    : key == 'R' ? (g_hdGuitarHints ? "PS" : "R2") : "?";
+                    : key == 'R' ? (g_hdGuitarHints ? "PS" : "R2")
+                    : key == 'H' ? "\xE2\x86\x90\xE2\x86\x92" : "?";
     int tw = uiTextWidth(txt, UIF_SMALL_B);
     uiRoundRect(fb, x, cy - 15, tw + 20, 30, 8, UI_LINE);
     uiText(fb, x + 10, cy - uiLineHeight(UIF_SMALL_B) / 2, txt, UI_TEXT, UIF_SMALL_B);
@@ -225,7 +226,7 @@ static void drawStudioMainMenu(uint32_t* fb, const std::vector<SongEntry>& catal
     }
 
     // Vitrine : morceau selectionne (pochette, titre, artiste, records)
-    const int cardX = 860, cardY = 250, cardW = W - UI_MARGIN - cardX, cardH = 670;
+    const int cardX = 860, cardY = 250, cardW = W - UI_MARGIN - cardX, cardH = 610;
     uiRoundRect(fb, cardX, cardY, cardW, cardH, 20, UI_SURF);
     if (catalog.empty()) {
         uiText(fb, cardX + cardW / 2, cardY + cardH / 2 - 40, "No songs yet", UI_TEXT, UIF_HEADING, UI_ALIGN_CENTER);
@@ -406,6 +407,260 @@ static void drawStudioSongList(uint32_t* fb, const std::vector<SongEntry>& catal
         {'P', "Song options"}, {'T', "Rescan"}, {'O', "Back"}
     };
     uiHintBar(fb, UI_MARGIN, H - 92, hints, 7);
+}
+
+// ---------------------------------------------------------------- Fenetres et lignes d'option
+// Voile sur l'ecran + panneau centre ; renvoie la position du panneau
+static void uiModal(uint32_t* fb, int w, int h, int* outX, int* outY) {
+    rectAlpha(fb, 0, 0, W, H, UI_BG0, 200);
+    int x = (W - w) / 2, y = (H - h) / 2;
+    uiRoundRect(fb, x, y, w, h, 24, UI_SURF);
+    *outX = x; *outY = y;
+}
+
+// Ligne d'option : libelle a gauche, valeur a droite ; danger = texte rouge (suppression)
+static void uiOptionRow(uint32_t* fb, int x, int y, int w, int h, const char* label, const char* value,
+                        bool sel, bool danger = false, uint32_t barCol = 0) {
+    if (sel) {
+        uiRoundRect(fb, x, y, w, h, 12, UI_SURF_HI);
+        uiRoundRect(fb, x, y + 12, 5, h - 24, 2, barCol ? barCol : uiAccent());
+    }
+    const uint32_t red = 0xFFEF5350u;
+    int ty = y + (h - uiLineHeight(UIF_BODY)) / 2;
+    int valueW = value && *value ? std::min(uiTextWidth(value, UIF_BODY) + 10, w / 2) : 0;
+    uiText(fb, x + 26, ty, label, danger ? red : (sel ? UI_TEXT : UI_TEXT2), sel ? UIF_BODY_B : UIF_BODY,
+           UI_ALIGN_LEFT, w - 60 - valueW);
+    if (valueW) uiText(fb, x + w - 24, ty, value, sel ? uiAccent() : UI_TEXT3, UIF_BODY, UI_ALIGN_RIGHT, w / 2);
+}
+
+// Bouton horizontal (ecran de resultats, confirmations)
+static void uiButton(uint32_t* fb, int x, int y, int w, int h, const char* label, bool sel, bool danger = false) {
+    const uint32_t red = 0xFFEF5350u;
+    uiRoundRect(fb, x, y, w, h, 14, sel ? (danger ? red : uiAccent()) : UI_SURF_HI);
+    uiText(fb, x + w / 2, y + (h - uiLineHeight(UIF_BODY_B)) / 2, label, sel ? UI_BG0 : UI_TEXT, UIF_BODY_B,
+           UI_ALIGN_CENTER, w - 30);
+}
+
+// ---------------------------------------------------------------- Choix de la difficulte
+static void drawStudioDifficultyModal(uint32_t* fb, const SongEntry& s, int selectedDiff, bool tapMode) {
+    int x, y;
+    const int w = 900, h = 640;
+    uiModal(fb, w, h, &x, &y);
+    uiText(fb, x + 48, y + 40, "Choose difficulty", UI_TEXT, UIF_HEADING);
+    uiText(fb, x + 48, y + 92, s.title.c_str(), UI_TEXT2, UIF_BODY_B, UI_ALIGN_LEFT, w - 96);
+    uiText(fb, x + 48, y + 128, s.artist.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, w - 96);
+    static const char* descs[4] = { "3 frets, relaxed speed", "4 frets", "5 frets", "Full chart with chords" };
+    for (int d = 0; d < 4; d++) {
+        int ry = y + 180 + d * 88;
+        bool sel = (d == selectedDiff), has = s.diffNoteCounts[d] > 0;
+        if (sel) {
+            uiRoundRect(fb, x + 32, ry, w - 64, 76, 12, UI_SURF_HI);
+            uiRoundRect(fb, x + 32, ry + 14, 5, 48, 2, UI_DIFF_COLS[d]);
+        }
+        uiDot(fb, x + 72, ry + 38, 9, has ? UI_DIFF_COLS[d] : UI_LINE);
+        uiText(fb, x + 98, ry + 8, UI_DIFF_NAMES[d], has ? UI_TEXT : UI_TEXT3, UIF_BODY_B);
+        uiText(fb, x + 98, ry + 42, descs[d], UI_TEXT3, UIF_SMALL);
+        char buf[32];
+        if (has) snprintf(buf, sizeof(buf), "%d notes", s.diffNoteCounts[d]);
+        else snprintf(buf, sizeof(buf), "%s", "Not available");
+        uiText(fb, x + w - 60, ry + 24, buf, sel ? UI_TEXT : UI_TEXT3, UIF_SMALL, UI_ALIGN_RIGHT);
+    }
+    const UiHint hints[] = { {'X', "Start"}, {'T', tapMode ? "Tap mode: on" : "Tap mode: off"}, {'O', "Back"} };
+    uiHintBar(fb, x + 48, y + h - 74, hints, 3);
+}
+
+// ---------------------------------------------------------------- Options du morceau
+struct UiSongOptions {
+    const SongEntry* song;
+    int cursor;
+    bool bulk;              // des morceaux sont coches
+    size_t checkedCount;
+    bool gridLayout;        // affichage actuel de la liste
+    bool confirmSingle;     // confirmation de suppression d'un morceau
+    bool confirmBulk;       // confirmation de suppression des morceaux coches
+};
+
+static void drawStudioSongOptions(uint32_t* fb, const UiSongOptions& o) {
+    int x, y;
+    const int w = 900, h = 620;
+    uiModal(fb, w, h, &x, &y);
+    const SongEntry& s = *o.song;
+    uiText(fb, x + 48, y + 40, "Song options", UI_TEXT, UIF_HEADING);
+    uiText(fb, x + 48, y + 92, s.title.c_str(), UI_TEXT2, UIF_BODY_B, UI_ALIGN_LEFT, w - 96);
+    uiText(fb, x + 48, y + 128, s.artist.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, w - 96);
+    char buf[128];
+    if (o.confirmSingle || o.confirmBulk) {
+        const uint32_t red = 0xFFEF5350u;
+        if (o.confirmBulk) snprintf(buf, sizeof(buf), "Delete %zu songs from the PS4?", o.checkedCount);
+        else snprintf(buf, sizeof(buf), "%s", "Delete this song from the PS4?");
+        uiText(fb, x + w / 2, y + 220, buf, red, UIF_HEADING, UI_ALIGN_CENTER, w - 96);
+        uiText(fb, x + w / 2, y + 280, "Its folder, audio and chart files will be removed from /data/GH.", UI_TEXT2,
+               UIF_SMALL, UI_ALIGN_CENTER, w - 96);
+        uiText(fb, x + w / 2, y + 312, "You can download it again from a store later.", UI_TEXT3, UIF_SMALL,
+               UI_ALIGN_CENTER, w - 96);
+        uiButton(fb, x + 120, y + 400, 300, 64, "Delete", true, true);
+        uiButton(fb, x + w - 420, y + 400, 300, 64, "Keep", false);
+        const UiHint hints[] = { {'X', "Delete"}, {'O', "Keep"} };
+        uiHintBar(fb, x + 48, y + h - 74, hints, 2);
+        return;
+    }
+    const char* labels[5];
+    const char* values[5] = { "", "", "", "", "" };
+    bool danger[5] = { false, false, false, false, false };
+    if (!o.bulk) {
+        labels[0] = "Play"; labels[1] = "Song list layout"; labels[2] = "Random highway";
+        labels[3] = "Delete this song from the PS4"; labels[4] = "Back to the song list";
+        values[1] = o.gridLayout ? "Grid" : "List";
+        danger[3] = true;
+    } else {
+        snprintf(buf, sizeof(buf), "Delete the %zu checked songs", o.checkedCount);
+        labels[0] = "Play"; labels[1] = buf; labels[2] = "Uncheck all songs";
+        labels[3] = "Delete this song from the PS4"; labels[4] = "Back to the song list";
+        danger[1] = danger[3] = true;
+    }
+    for (int i = 0; i < 5; i++)
+        uiOptionRow(fb, x + 32, y + 180 + i * 72, w - 64, 64, labels[i], values[i], i == o.cursor, danger[i]);
+    const UiHint hints[] = { {'X', "Confirm"}, {'O', "Close"} };
+    uiHintBar(fb, x + 48, y + h - 74, hints, 2);
+}
+
+// ---------------------------------------------------------------- Pause
+static void drawStudioPause(uint32_t* fb, const Chart& chart, const Game& g, int selectedDiff, int cursor,
+                            const char* const* labels, const char* const* badges, int count, double now) {
+    rectAlpha(fb, 0, 0, W, H, UI_BG0, 215);
+    const int x = 160, y = 90, w = W - 320, h = 900;
+    uiRoundRect(fb, x, y, w, h, 24, UI_SURF);
+
+    // En-tete : titre, morceau, difficulte, progression
+    uiText(fb, x + 48, y + 36, "Paused", UI_TEXT, UIF_HEADING);
+    char buf[256];
+    snprintf(buf, sizeof(buf), "%s  \xC2\xB7  %s", chart.title.c_str(), chart.artist.c_str());
+    uiText(fb, x + 48, y + 88, buf, UI_TEXT2, UIF_BODY, UI_ALIGN_LEFT, w - 420);
+    uiDot(fb, x + w - 250, y + 58, 8, UI_DIFF_COLS[std::clamp(selectedDiff, 0, 3)]);
+    uiText(fb, x + w - 230, y + 44, UI_DIFF_NAMES[std::clamp(selectedDiff, 0, 3)], UI_TEXT, UIF_BODY_B);
+    double total = chart.notes.empty() ? 180.0 : std::max(10.0, chart.notes.back().time + chart.notes.back().sustain);
+    float prog = (float)std::clamp(now / total, 0.0, 1.0);
+    uiRoundRect(fb, x + 48, y + 140, w - 96, 6, 3, UI_LINE);
+    uiRoundRect(fb, x + 48, y + 140, std::max(6, (int)((w - 96) * prog)), 6, 3, uiAccent());
+
+    // Colonne de gauche : options
+    const int listW = 900;
+    for (int i = 0; i < count; i++)
+        uiOptionRow(fb, x + 32, y + 176 + i * 62, listW, 56, labels[i], badges[i], i == cursor,
+                    i == count - 1 ? false : false);
+
+    // Colonne de droite : performance en cours
+    const int sx = x + 32 + listW + 48, sw = x + w - 48 - sx;
+    int sy = y + 186;
+    int judged = g.notesHit + g.misses;
+    int acc = judged > 0 ? (g.notesHit * 100) / judged : 100;
+    char score[32];
+    formatCommaScoreBuf(g.score, score, sizeof(score));
+    uiText(fb, sx, sy, "Score", UI_TEXT3, UIF_SMALL);
+    uiText(fb, sx, sy + 26, score, UI_TEXT, UIF_TITLE, UI_ALIGN_LEFT, sw);
+    sy += 100;
+    uiStars(fb, sx, sy, g.getStarRating());
+    sy += 80;
+    struct { const char* label; char value[48]; } rows[3];
+    rows[0].label = "Combo";       snprintf(rows[0].value, 48, "%d  (x%d)", g.combo, g.mult());
+    rows[1].label = "Accuracy";    snprintf(rows[1].value, 48, "%d %%", acc);
+    rows[2].label = "Star Power";  snprintf(rows[2].value, 48, "%d %%", (int)g.starPower);
+    for (auto& r : rows) {
+        uiRoundRect(fb, sx, sy, sw, 1, 0, UI_LINE);
+        uiText(fb, sx, sy + 22, r.label, UI_TEXT3, UIF_SMALL);
+        uiText(fb, sx + sw, sy + 18, r.value, UI_TEXT, UIF_BODY_B, UI_ALIGN_RIGHT);
+        sy += 80;
+    }
+
+    const UiHint hints[] = { {'X', "Confirm"}, {'H', "Adjust"}, {'S', "Change background"}, {'P', "Resume"} };
+    uiHintBar(fb, x + 48, y + h - 74, hints, 4);
+}
+
+// ---------------------------------------------------------------- Resultats
+static void drawStudioResults(uint32_t* fb, const Chart& chart, const Game& g, int selectedDiff, int cursor) {
+    uiPageBackground(fb);
+    const int judged = g.notesHit + g.misses;
+    const int acc = judged > 0 ? (g.notesHit * 100) / judged : 100;
+    const bool fc = judged > 0 && g.misses == 0 && g.overstrums == 0;
+    const int stars = g.getStarRating();
+    const int d = std::clamp(selectedDiff, 0, 3);
+
+    // En-tete
+    uiText(fb, UI_MARGIN, 70, fc ? "Full combo!" : "Song complete", fc ? uiAccent() : UI_TEXT, UIF_HEADING);
+    char buf[256];
+    snprintf(buf, sizeof(buf), "%s  \xC2\xB7  %s", chart.title.c_str(), chart.artist.c_str());
+    uiText(fb, UI_MARGIN, 120, buf, UI_TEXT2, UIF_BODY, UI_ALIGN_LEFT, 1200);
+    uiDot(fb, W - UI_MARGIN - uiTextWidth(UI_DIFF_NAMES[d], UIF_BODY_B) - 20, 92, 8, UI_DIFF_COLS[d]);
+    uiText(fb, W - UI_MARGIN, 76, UI_DIFF_NAMES[d], UI_TEXT, UIF_BODY_B, UI_ALIGN_RIGHT);
+
+    // Carte de gauche : score, etoiles, statistiques
+    const int lx = UI_MARGIN, ly = 190, lw = 820, lh = 560;
+    uiRoundRect(fb, lx, ly, lw, lh, 20, UI_SURF);
+    char score[32];
+    formatCommaScoreBuf(g.score, score, sizeof(score));
+    uiText(fb, lx + 48, ly + 40, "Score", UI_TEXT3, UIF_SMALL);
+    uiText(fb, lx + 48, ly + 68, score, UI_TEXT, UIF_TITLE);
+    uiStars(fb, lx + 48, ly + 150, stars);
+    const char* rank = fc ? "Full combo" : stars >= 5 ? "Five stars" : stars == 4 ? "Great show" : stars == 3 ? "Good show" : "Keep practicing";
+    uiText(fb, lx + lw - 48, ly + 158, rank, uiAccent(), UIF_BODY_B, UI_ALIGN_RIGHT);
+    struct { const char* label; char value[48]; } st[4];
+    st[0].label = "Notes hit";    snprintf(st[0].value, 48, "%d / %d", g.notesHit, judged);
+    st[1].label = "Accuracy";     snprintf(st[1].value, 48, "%d %%", acc);
+    st[2].label = "Best streak";  snprintf(st[2].value, 48, "%d", g.maxCombo);
+    st[3].label = "Missed / overstrums"; snprintf(st[3].value, 48, "%d / %d", g.misses, g.overstrums);
+    for (int i = 0; i < 4; i++) {
+        int cx = lx + 48 + (i % 2) * ((lw - 96) / 2), cy = ly + 250 + (i / 2) * 140;
+        uiText(fb, cx, cy, st[i].label, UI_TEXT3, UIF_SMALL);
+        uiText(fb, cx, cy + 32, st[i].value, UI_TEXT, UIF_HEADING);
+    }
+
+    // Carte de droite : precision par section
+    const int rx = lx + lw + 40, rw = W - UI_MARGIN - rx;
+    uiRoundRect(fb, rx, ly, rw, lh, 20, UI_SURF);
+    uiText(fb, rx + 40, ly + 40, "Accuracy by section", UI_TEXT, UIF_BODY_B);
+    const int maxRows = 8;
+    int numSecs = (int)chart.sections.size();
+    int segs = numSecs > 0 ? std::min(maxRows, numSecs) : 5;
+    int stepSecs = numSecs > 0 ? std::max(1, (numSecs + maxRows - 1) / maxRows) : 1;
+    double songDur = chart.notes.empty() ? 120.0 : chart.notes.back().time + 1.0;
+    int row = 0;
+    for (int k = 0; k < segs; k++) {
+        double t0, t1;
+        std::string name;
+        if (numSecs > 0) {
+            int si = k * stepSecs;
+            if (si >= numSecs) break;
+            t0 = chart.sections[si].time;
+            t1 = (si + stepSecs < numSecs) ? chart.sections[si + stepSecs].time : 1e9;
+            name = chart.sections[si].name;
+        } else {
+            t0 = songDur * k / 5.0; t1 = songDur * (k + 1) / 5.0;
+            snprintf(buf, sizeof(buf), "Part %d", k + 1);
+            name = buf;
+        }
+        int hit = 0, tot = 0;
+        for (const auto& n : chart.notes)
+            if (n.time >= t0 && n.time < t1 && (n.hit || n.missed)) { tot++; if (n.hit) hit++; }
+        int p = tot ? hit * 100 / tot : 100;
+        int yy = ly + 100 + row * 54;
+        uiText(fb, rx + 40, yy, name.c_str(), UI_TEXT2, UIF_SMALL, UI_ALIGN_LEFT, rw - 330);
+        int bx = rx + rw - 270, bw = 170;
+        uiRoundRect(fb, bx, yy + 10, bw, 8, 4, UI_LINE);
+        uiRoundRect(fb, bx, yy + 10, std::max(8, bw * p / 100), 8, 4, p == 100 ? uiAccent() : p >= 90 ? UI_OK : UI_TEXT3);
+        snprintf(buf, sizeof(buf), "%d %%", p);
+        uiText(fb, rx + rw - 40, yy, buf, UI_TEXT, UIF_SMALL_B, UI_ALIGN_RIGHT);
+        row++;
+    }
+
+    // Actions
+    char diffLabel[64];
+    snprintf(diffLabel, sizeof(diffLabel), "%s  < %s >", hdTr("Difficulty"), hdTr(UI_DIFF_NAMES[d]));
+    const char* actions[3] = { "Continue", "Replay", diffLabel };
+    const int bw = (W - 2 * UI_MARGIN - 2 * 30) / 3;
+    for (int i = 0; i < 3; i++) uiButton(fb, UI_MARGIN + i * (bw + 30), 800, bw, 76, actions[i], i == cursor);
+
+    const UiHint hints[] = { {'X', "Confirm"}, {'U', "Navigate"}, {'S', "Replay"}, {'O', "Song list"} };
+    uiHintBar(fb, UI_MARGIN, H - 92, hints, 4);
 }
 
 #endif // UI_STUDIO_H

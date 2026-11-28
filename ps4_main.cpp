@@ -9699,176 +9699,20 @@ int main() {
             // ================================================================
             // SONG OPTIONS / DELETE SUB-MENU MODAL ([OPTIONS] ON SONG TITLE)
             // ================================================================
+            // Interface Studio : options du morceau et choix de la difficulte (ui_studio.h)
             if (showSongOptionsModal && !catalog.empty()) {
-                const SongEntry& cur = catalog[selectedSong];
-                rectAlpha(fb, 0, 0, W, H, C(3, 8, 18), 210);
-
-                const int mw = 940;
-                const int mh = 610;
-                const int mx = (W - mw) / 2;
-                const int my = (H - mh) / 2;
-
-                borderRect(fb, mx, my, mw, mh, 3, lerpCol(g_themeBgSecondary, C(12, 22, 38), 115), g_themeTrimPrimary);
-                hline(fb, mx + 4, mx + mw - 4, my + 4, 2, g_themeTrimSecondary);
-
-                drawTextHDCentered(fb, W / 2, my + 22, "SONG OPTIONS & MANAGEMENT", C(255, 255, 255), true);
-                drawTextHDCentered(fb, W / 2, my + 68, cur.title.c_str(), g_themeTrimPrimary, false, mw - 80);
-
-                char metaSub[160];
-                snprintf(metaSub, sizeof(metaSub), "%s   •   FORMAT: %s   •   LENGTH: %s",
-                         cur.artist.c_str(),
-                         cur.audioFormatLabel.empty() ? "OGG" : cur.audioFormatLabel.c_str(),
-                         cur.lengthStr.c_str());
-                drawTextHDCentered(fb, W / 2, my + 98, metaSub, C(186, 200, 218), false, mw - 80);
-
-                if (confirmDeleteBulkPrompt) {
-                    borderRect(fb, mx + 56, my + 150, mw - 112, 310, 3, C(36, 10, 18), C(248, 113, 113));
-                    char bulkTitle[128];
-                    snprintf(bulkTitle, sizeof(bulkTitle), "PERMANENTLY BULK DELETE %zu SONGS FROM PS4 STORAGE?", g_checkedSongIndices.size());
-                    drawTextHDCentered(fb, W / 2, my + 180, bulkTitle, C(248, 113, 113), true, mw - 140);
-                    drawTextHDCentered(fb, W / 2, my + 230,
-                                       "This will permanently delete all selected song folders and chart files from /data/GH.",
-                                       C(253, 224, 71), false, mw - 150);
-                    drawTextHDCentered(fb, W / 2, my + 270,
-                                       "You can reinstall any song anytime from the Enchor.us Bridge Store.",
-                                       C(203, 213, 225), false, mw - 150);
-
-                    drawSlantedButton(fb, mx + 110, my + 370, 330, 56, 0.14f, C(220, 38, 38), C(255, 255, 255), 3);
-                    drawTextHDCentered(fb, mx + 275, my + 384, "[X] CONFIRM BULK DELETE", C(255, 255, 255), false, 300);
-
-                    drawSlantedButton(fb, mx + 500, my + 370, 330, 56, 0.14f, C(15, 25, 44), g_themeTrimPrimary, 2);
-                    drawTextHDCentered(fb, mx + 665, my + 384, "[O] CANCEL & KEEP SONGS", C(226, 232, 240), false, 300);
-                } else if (confirmDeleteSongPrompt) {
-                    borderRect(fb, mx + 56, my + 150, mw - 112, 310, 3, C(36, 10, 18), C(248, 113, 113));
-                    drawTextHDCentered(fb, W / 2, my + 180, "PERMANENTLY DELETE SONG DATA FROM PS4?", C(248, 113, 113), true, mw - 140);
-                    drawTextHDCentered(fb, W / 2, my + 230, cur.folder().c_str(), C(253, 224, 71), false, mw - 150);
-                    drawTextHDCentered(fb, W / 2, my + 270,
-                                       "This removes the song folder and all audio/chart files from /data/GH.",
-                                       C(226, 232, 240), false, mw - 150);
-                    drawTextHDCentered(fb, W / 2, my + 306,
-                                       "You can reinstall this song anytime from the Enchor.us Bridge Store.",
-                                       C(148, 163, 184), false, mw - 150);
-
-                    drawSlantedButton(fb, mx + 110, my + 370, 330, 56, 0.14f, C(220, 38, 38), C(255, 255, 255), 3);
-                    drawTextHDCentered(fb, mx + 275, my + 384, "[X] CONFIRM DELETE", C(255, 255, 255), false, 300);
-
-                    drawSlantedButton(fb, mx + 500, my + 370, 330, 56, 0.14f, C(15, 25, 44), g_themeTrimPrimary, 2);
-                    drawTextHDCentered(fb, mx + 665, my + 384, "[O] KEEP SONG", C(226, 232, 240), false, 300);
-                } else {
-                    int numOpts = 5;
-                    std::string optLabels[5];
-                    uint32_t optCols[5];
-
-                    if (g_checkedSongIndices.empty()) {
-                        optLabels[0] = "PLAY SONG (SELECT DIFFICULTY)";
-                        optLabels[1] = (g_songBrowserStyle == 1)
-                            ? "BROWSER LAYOUT: < APP-TILE GRID >   [LEFT/RIGHT/X]"
-                            : "BROWSER LAYOUT: < CLASSIC WHEEL LIST >   [LEFT/RIGHT/X]";
-                        optLabels[2] = "RANDOMIZE HIGHWAY THEME";
-                        optLabels[3] = "DELETE SONG FROM PS4 STORAGE (/DATA/GH)";
-                        optLabels[4] = "BACK TO TRACKLIST";
-                        optCols[0] = C(52, 211, 153);
-                        optCols[1] = C(56, 189, 248);
-                        optCols[2] = g_themeTrimPrimary;
-                        optCols[3] = C(248, 113, 113);
-                        optCols[4] = C(148, 163, 184);
-                    } else {
-                        char bulkBtnStr[128];
-                        snprintf(bulkBtnStr, sizeof(bulkBtnStr), "DELETE ALL CHECKED SONGS (%zu SONGS FROM PS4 DISK)", g_checkedSongIndices.size());
-                        optLabels[0] = "PLAY SONG (SELECT DIFFICULTY)";
-                        optLabels[1] = bulkBtnStr;
-                        optLabels[2] = "CLEAR / UNCHECK ALL SONGS";
-                        optLabels[3] = "DELETE THIS CURRENT SONG FROM PS4 STORAGE";
-                        optLabels[4] = "BACK TO TRACKLIST";
-                        optCols[0] = C(52, 211, 153);
-                        optCols[1] = C(248, 113, 113);
-                        optCols[2] = C(253, 224, 71);
-                        optCols[3] = C(248, 113, 113);
-                        optCols[4] = C(148, 163, 184);
-                    }
-
-                    int optRowH = 56;
-                    int optPitch = 68;
-
-                    for (int o = 0; o < numOpts; o++) {
-                        int ry = my + 148 + o * optPitch;
-                        bool isSel = (o == songOptionsCursor);
-                        drawSlantedButton(fb, mx + 56, ry, mw - 112, optRowH, 0.14f,
-                                          isSel ? C(250, 250, 252) : lerpCol(g_themeBgSecondary, C(12, 24, 42), 135),
-                                          optCols[o], isSel ? 3 : 2);
-                        drawTextHDCentered(fb, W / 2, ry + (optRowH - 28) / 2, optLabels[o].c_str(),
-                                           isSel ? C(14, 18, 28) : optCols[o], isSel, mw - 150);
-                    }
-                }
-
-                drawPSButtonIcon(fb, (float)(mx + 200), (float)(my + mh - 36), 13.0f, 'X');
-                drawTextHD(fb, mx + 222, my + mh - 50, "CONFIRM OPTION", C(52, 211, 153), false);
-                drawPSButtonIcon(fb, (float)(mx + 570), (float)(my + mh - 36), 13.0f, 'O');
-                drawTextHD(fb, mx + 592, my + mh - 50, "CLOSE MENU", C(248, 113, 113), false);
+                UiSongOptions so;
+                so.song = &catalog[selectedSong];
+                so.cursor = songOptionsCursor;
+                so.bulk = !g_checkedSongIndices.empty();
+                so.checkedCount = g_checkedSongIndices.size();
+                so.gridLayout = (g_songBrowserStyle == 1);
+                so.confirmSingle = confirmDeleteSongPrompt;
+                so.confirmBulk = confirmDeleteBulkPrompt;
+                drawStudioSongOptions(fb, so);
             }
-
-            // ================================================================
-            // POST-TRACK-SELECTION DIFFICULTY POP-UP MODAL (WITH AUDIO FORMAT)
-            // ================================================================
             if (showDiffModal && !catalog.empty()) {
-                const SongEntry& cur = catalog[selectedSong];
-                rectAlpha(fb, 0, 0, W, H, C(3, 8, 18), 205);
-
-                const int mw = 900;
-                const int mh = 620;
-                const int mx = (W - mw) / 2;
-                const int my = (H - mh) / 2;
-
-                borderRect(fb, mx, my, mw, mh, 3, lerpCol(g_themeBgSecondary, C(12, 22, 38), 115), g_themeTrimPrimary);
-                hline(fb, mx + 4, mx + mw - 4, my + 4, 2, g_themeTrimSecondary);
-
-                drawTextHDCentered(fb, W / 2, my + 22, "SELECT DIFFICULTY", C(255, 255, 255), true);
-                drawTextHDCentered(fb, W / 2, my + 78, cur.title.c_str(), g_themeTrimPrimary, false, mw - 80);
-
-                char diffSubHeader[160];
-                snprintf(diffSubHeader, sizeof(diffSubHeader), "%s   •   AUDIO FORMAT: %s   •   %s",
-                         cur.artist.c_str(),
-                         cur.audioFormatLabel.empty() ? "OGG" : cur.audioFormatLabel.c_str(),
-                         cur.lengthStr.c_str());
-                drawTextHDCentered(fb, W / 2, my + 110, diffSubHeader, C(186, 200, 218), false, mw - 80);
-
-                for (int d = 0; d < 4; d++) {
-                    int ry = my + 156 + d * 90;
-                    bool isSel = (d == selectedDiff);
-
-                    if (isSel) {
-                        drawSlantedButton(fb, mx + 48, ry, mw - 96, 74, 0.16f,
-                                          C(250, 250, 252), diffCols[d], 3);
-                        drawSlantedButton(fb, mx + 58, ry + 10, 14, 54, 0.16f,
-                                          diffCols[d], diffCols[d], 1);
-                        drawTextHD(fb, mx + 88, ry + 10, diffNames[d], C(14, 18, 28), false);
-                        drawTextHD(fb, mx + 88, ry + 38, diffDescs[d], C(51, 65, 85), false, 500);
-
-                        char notePill[48];
-                        snprintf(notePill, sizeof(notePill), "%d NOTES", cur.diffNoteCounts[d]);
-                        drawTextHDRight(fb, mx + mw - 72, ry + 22, notePill, C(14, 18, 28), false);
-                    } else {
-                        drawSlantedButton(fb, mx + 48, ry, mw - 96, 74, 0.16f,
-                                          lerpCol(g_themeBgSecondary, C(12, 24, 42), 135), diffCols[d], 2);
-                        drawSlantedButton(fb, mx + 58, ry + 12, 10, 50, 0.16f,
-                                          diffCols[d], diffCols[d], 1);
-                        drawTextHD(fb, mx + 88, ry + 10, diffNames[d], diffCols[d], false);
-                        drawTextHD(fb, mx + 88, ry + 38, diffDescs[d], C(186, 200, 218), false, 500);
-
-                        char notePill[48];
-                        snprintf(notePill, sizeof(notePill), "%d NOTES", cur.diffNoteCounts[d]);
-                        drawTextHDRight(fb, mx + mw - 72, ry + 22, notePill, C(226, 232, 240), false);
-                    }
-                }
-
-                drawPSButtonIcon(fb, (float)(mx + 145), (float)(my + mh - 38), 14.0f, 'X');
-                drawTextHD(fb, mx + 168, my + mh - 52, "START GIG NOW", C(52, 211, 153), false);
-
-                drawPSButtonIcon(fb, (float)(mx + 440), (float)(my + mh - 38), 14.0f, 'O');
-                drawTextHD(fb, mx + 464, my + mh - 52, "BACK TO SETLIST", C(248, 113, 113), false);
-
-                drawTextHDRight(fb, mx + mw - 48, my + mh - 52,
-                                g_tapMode.load() ? "[L2/TRIANGLE] TAP: ON" : "[L2/TRIANGLE] STRUM", g_themeTrimPrimary, false);
+                drawStudioDifficultyModal(fb, catalog[selectedSong], selectedDiff, g_tapMode.load());
             }
 
             flip();
@@ -9930,209 +9774,7 @@ int main() {
             }
 
             // Live 1080p60 Video Backdrop with macOS 26/27 spatial glass ambient tint matching active theme
-            renderMenuBackdrop(fb, 42);
-            rectAlpha(fb, 0, 0, W, H, lerpCol(g_themeBgPrimary, C(4, 8, 18), 140), 72);
-
-            uint32_t themeGlassBase = lerpCol(g_themeBgSecondary, C(10, 18, 36), 110);
-            uint32_t themeCardFill  = lerpCol(g_themeBgSecondary, C(14, 24, 46), 120);
-
-            // Top Liquid Glass Hero Banner ("SONG COMPLETE  •  PERFORMANCE SUMMARY")
-            drawLiquidGlassModal(fb, 90, 28, W - 180, 118, g_themeTrimPrimary, g_themeTrimSecondary, themeGlassBase);
-            fillEllipseAA(fb, 130.0f, 60.0f, 11.0f, 11.0f, C(52, 211, 153), 85);
-            fillEllipseAA(fb, 130.0f, 60.0f, 6.0f, 6.0f, C(167, 243, 208), 255);
-            drawTextHD(fb, 150, 42, "SONG COMPLETE  •  PERFORMANCE SUMMARY", g_themeTrimPrimary, true, 1200);
-            char songSub[256];
-            snprintf(songSub, sizeof(songSub), "%s  —  %s", chart.title.c_str(), chart.artist.c_str());
-            drawTextHD(fb, 130, 94, songSub, g_themeFontPrimary, false, 1220);
-
-            // Difficulty & Lead Instrument Glass Pill on Right of Header
-            drawLiquidGlassBox(fb, W - 404, 44, 288, 86, 18, themeCardFill, diffCols[selectedDiff], 215, 2);
-            rectAlpha(fb, W - 384, 47, 248, 2, C(255, 255, 255), 180);
-            drawTextHDCentered(fb, W - 260, 54, diffNames[selectedDiff], diffCols[selectedDiff], false, 260);
-            drawTextHDCentered(fb, W - 260, 90, "LEAD 5-FRET GUITAR", g_themeFontSecondary, false, 260);
-
-            int totalJudged = g.notesHit + g.misses;
-            int pct = (totalJudged > 0) ? (g.notesHit * 100) / totalJudged : 100;
-            bool isFullCombo = (totalJudged > 0 && g.misses == 0 && g.overstrums == 0);
-            int stars = g.getStarRating();
-
-            // Left Column (x = 90..1060): Liquid Glass Trophy & Bento Stats Showcase
-            drawLiquidGlassModal(fb, 90, 160, 970, 586, g_themeTrimPrimary, g_themeTrimSecondary, themeGlassBase);
-
-            // Dedicated Frosted Glass Star Showcase Tray inside Left Modal (516px wide, properly scaled 3D stars!)
-            drawLiquidGlassBox(fb, 122, 184, 516, 104, 18, lerpCol(themeCardFill, C(8, 14, 28), 120), g_themeTrimPrimary, 195, 2);
-            rectAlpha(fb, 142, 187, 476, 2, C(255, 255, 255), 175);
-            for (int s = 0; s < 5; s++) {
-                int sx = 186 + s * 97;
-                int sy = 236;
-                bool earned = (s < stars);
-                if (earned) {
-                    uint32_t auraCol = isFullCombo ? C(253, 224, 71) : g_themeTrimPrimary;
-                    fillEllipseAA(fb, (float)sx, (float)sy, 38.0f, 38.0f, auraCol, 68);
-                    fillEllipseAA(fb, (float)sx, (float)sy, 26.0f, 26.0f, C(253, 224, 71), 110);
-                    uint32_t outerC = isFullCombo ? C(234, 179, 8) : C(217, 119, 6);
-                    uint32_t innerC = isFullCombo ? C(255, 252, 205) : C(253, 224, 71);
-                    drawGoldStarEmblemScaled(fb, sx, sy, 0.56f, 1.0, outerC, innerC, C(24, 28, 40));
-                } else {
-                    drawGoldStarEmblemScaled(fb, sx, sy, 0.52f, 0.0, C(55, 68, 92), C(30, 41, 59), C(15, 23, 42));
-                }
-            }
-
-            // Widened Iridescent Performance Rank Glass Card (w = 376px, zero text overlap or clipping!)
-            const char* rankTitle = (isFullCombo) ? "FULL COMBO!" :
-                                    (pct >= 98)   ? "GRANDMASTER" :
-                                    (stars >= 5)  ? "5-STAR PRO" :
-                                    (stars == 4)  ? "LEAD AXEMAN" :
-                                    (stars == 3)  ? "STAGE ROCKER" : "RISING STAR";
-            uint32_t rankCol = isFullCombo ? C(253, 224, 71) : (stars >= 5 ? C(52, 211, 153) : g_themeTrimPrimary);
-            drawLiquidGlassBox(fb, 652, 184, 376, 104, 18, themeCardFill, rankCol, 220, 2);
-            rectAlpha(fb, 674, 187, 332, 2, C(255, 255, 255), 185);
-            drawLiquidGlassBox(fb, 676, 198, 328, 28, 8, lerpCol(g_themeBgPrimary, C(8, 14, 28), 150), rankCol, 200, 1);
-            drawTextHDCentered(fb, 840, 200, "PERFORMANCE RANK", g_themeFontSecondary, false, 310);
-            drawTextHDCentered(fb, 840, 240, rankTitle, rankCol, true, 348);
-
-            // Final Score Odometer Liquid Glass Hero Card
-            char scFormatted[32];
-            formatCommaScoreBuf(g.score, scFormatted, sizeof(scFormatted));
-            drawLiquidGlassBox(fb, 122, 304, 906, 94, 18, lerpCol(themeCardFill, C(6, 12, 26), 130), g_themeTrimPrimary, 215, 2);
-            rectAlpha(fb, 146, 307, 858, 2, C(255, 255, 255), 175);
-            drawLiquidGlassBox(fb, 136, 322, 10, 58, 5, C(253, 224, 71), C(255, 255, 255), 245, 1);
-            drawTextHD(fb, 164, 336, "FINAL GIG SCORE", g_themeFontPrimary, false);
-            drawTextHDRight(fb, 998, 322, scFormatted, C(253, 224, 71), true);
-
-            // 4-Row Colorful Bento Stats Breakdown Cards with Right-Aligned Glass Value Pills
-            char valHit[64], valAcc[64], valStreak[64], valOver[64];
-            snprintf(valHit, sizeof(valHit), "%d / %d NOTES", g.notesHit, totalJudged);
-            snprintf(valAcc, sizeof(valAcc), "%d%% PRECISION", pct);
-            snprintf(valStreak, sizeof(valStreak), "%d NOTE STREAK", g.maxCombo);
-            snprintf(valOver, sizeof(valOver), "%d OVER  •  %d MISS", g.overstrums, g.misses);
-
-            const char* statLabels[4] = {
-                "NOTES HIT",
-                "NOTE ACCURACY",
-                "PEAK COMBO STREAK",
-                "CLEANLINESS & MISSES"
-            };
-            const char* statVals[4] = { valHit, valAcc, valStreak, valOver };
-            const uint32_t statColors[4] = {
-                g_themeTrimPrimary,
-                (pct >= 95) ? C(52, 211, 153) : C(250, 204, 21),
-                C(192, 132, 252),
-                (g.misses == 0 && g.overstrums == 0) ? C(52, 211, 153) : C(248, 113, 113)
-            };
-
-            for (int r = 0; r < 4; r++) {
-                int ry = 414 + r * 76;
-                drawLiquidGlassBox(fb, 122, ry, 906, 64, 16, themeCardFill, statColors[r], 195, 2);
-                drawLiquidGlassBox(fb, 136, ry + 12, 8, 40, 4, statColors[r], C(255, 255, 255), 245, 1);
-                drawTextHD(fb, 162, ry + 18, statLabels[r], g_themeFontPrimary, false);
-                drawLiquidGlassBox(fb, 668, ry + 10, 344, 44, 12, lerpCol(g_themeBgPrimary, C(6, 12, 24), 160), statColors[r], 215, 1);
-                drawTextHDCentered(fb, 840, ry + 18, statVals[r], statColors[r], false, 324);
-            }
-
-            // Right Column (x = 1084..1830): macOS 26/27 Section-by-Section Accuracy Analytics
-            drawLiquidGlassModal(fb, 1084, 160, 746, 586, g_themeTrimPrimary, g_themeTrimSecondary, themeGlassBase);
-            drawTextHDCentered(fb, 1457, 182, "SECTION ACCURACY ANALYTICS", g_themeTrimSecondary, false, 680);
-            hlineAlpha(fb, 1118, 1796, 222, 2, g_themeTrimPrimary, 135);
-
-            int maxSecRows = 7;
-            int numSecs = (int)chart.sections.size();
-            if (numSecs > 0) {
-                int step = std::max(1, (numSecs + maxSecRows - 1) / maxSecRows);
-                int rowDrawn = 0;
-                for (int sIdx = 0; sIdx < numSecs && rowDrawn < maxSecRows; sIdx += step, rowDrawn++) {
-                    double t0 = chart.sections[sIdx].time;
-                    double t1 = (sIdx + step < numSecs) ? chart.sections[sIdx + step].time : 999999.0;
-                    int sHit = 0, sTot = 0;
-                    for (const auto& n : chart.notes) {
-                        if (n.time >= t0 && n.time < t1) {
-                            if (n.hit || n.missed) {
-                                sTot++;
-                                if (n.hit) sHit++;
-                            }
-                        }
-                    }
-                    int sPct = (sTot > 0) ? (sHit * 100) / sTot : 100;
-                    int sy = 238 + rowDrawn * 69;
-                    uint32_t barCol = (sPct == 100) ? C(253, 224, 71) : (sPct >= 90 ? C(52, 211, 153) : g_themeTrimPrimary);
-                    drawLiquidGlassBox(fb, 1114, sy, 686, 58, 14, themeCardFill, barCol, 190, 1);
-                    drawTextHD(fb, 1136, sy + 15, chart.sections[sIdx].name.c_str(), g_themeFontPrimary, false, 355);
-
-                    // Sleek Glowing Capsule Progress Bar + Percentage
-                    int barX = 1504, barY = sy + 19, barW = 164, barH = 20;
-                    drawLiquidGlassBox(fb, barX, barY, barW, barH, 9, C(6, 12, 24), C(64, 92, 135), 210, 1);
-                    int fillW = ((barW - 6) * sPct) / 100;
-                    if (fillW > 0) {
-                        drawLiquidGlassBox(fb, barX + 3, barY + 3, std::max(8, fillW), barH - 6, 7, barCol, C(255, 255, 255), 240, 1);
-                    }
-
-                    char sPctBuf[16];
-                    snprintf(sPctBuf, sizeof(sPctBuf), "%d%%", sPct);
-                    drawTextHDRight(fb, 1782, sy + 15, sPctBuf, barCol, false);
-                }
-            } else {
-                double songDur = chart.notes.empty() ? 120.0 : (chart.notes.back().time + 1.0);
-                for (int seg = 0; seg < 5; seg++) {
-                    double t0 = (songDur * seg) / 5.0;
-                    double t1 = (songDur * (seg + 1)) / 5.0;
-                    int sHit = 0, sTot = 0;
-                    for (const auto& n : chart.notes) {
-                        if (n.time >= t0 && n.time <= t1 && (n.hit || n.missed)) {
-                            sTot++;
-                            if (n.hit) sHit++;
-                        }
-                    }
-                    int sPct = (sTot > 0) ? (sHit * 100) / sTot : 100;
-                    int sy = 244 + seg * 78;
-                    uint32_t barCol = (sPct == 100) ? C(253, 224, 71) : (sPct >= 90 ? C(52, 211, 153) : g_themeTrimPrimary);
-                    drawLiquidGlassBox(fb, 1114, sy, 686, 62, 14, themeCardFill, barCol, 190, 1);
-                    char segName[48];
-                    snprintf(segName, sizeof(segName), "STAGE SEGMENT %d", seg + 1);
-                    drawTextHD(fb, 1136, sy + 17, segName, g_themeFontPrimary, false);
-
-                    int barX = 1504, barY = sy + 21, barW = 164, barH = 20;
-                    drawLiquidGlassBox(fb, barX, barY, barW, barH, 9, C(6, 12, 24), C(64, 92, 135), 210, 1);
-                    int fillW = ((barW - 6) * sPct) / 100;
-                    if (fillW > 0) {
-                        drawLiquidGlassBox(fb, barX + 3, barY + 3, std::max(8, fillW), barH - 6, 7, barCol, C(255, 255, 255), 240, 1);
-                    }
-
-                    char sPctBuf[16];
-                    snprintf(sPctBuf, sizeof(sPctBuf), "%d%%", sPct);
-                    drawTextHDRight(fb, 1782, sy + 17, sPctBuf, barCol, false);
-                }
-            }
-
-            // Bottom Interactive macOS 26/27 Liquid Glass Post-Show Menu (3 Floating Capsules)
-            std::string diffBtnLabel = std::string("DIFFICULTY: < ") + diffNames[selectedDiff] + " >";
-            const char* resMenu[3] = {
-                "CONTINUE TO SETLIST",
-                "REPLAY SONG",
-                diffBtnLabel.c_str()
-            };
-            for (int m = 0; m < 3; m++) {
-                int bx = 90 + m * 590;
-                int by = 764;
-                int bw = 560;
-                int bh = 74;
-                bool isSel = (m == resultsCursor);
-                if (isSel) {
-                    drawSlantedButton(fb, bx, by, bw, bh, 0.14f, C(250, 250, 252), g_themeTrimPrimary, 3);
-                    drawLiquidGlassBox(fb, bx + 16, by + 14, 10, bh - 28, 5, g_themeTrimPrimary, C(255, 255, 255), 245, 1);
-                    drawTextHDCentered(fb, bx + bw / 2, by + 22, resMenu[m], C(12, 18, 30), false, bw - 50);
-                } else {
-                    drawSlantedButton(fb, bx, by, bw, bh, 0.14f,
-                                      themeCardFill, g_themeTrimSecondary, 2);
-                    drawTextHDCentered(fb, bx + bw / 2, by + 22, resMenu[m], g_themeFontPrimary, false, bw - 50);
-                }
-            }
-
-            // Floating Translucent Glass Footer Dock
-            drawLiquidGlassBox(fb, 24, H - 62, W - 48, 52, 16,
-                               themeGlassBase, g_themeTrimPrimary, 195, 2);
-            drawTextHDCentered(fb, W / 2, H - 48,
-                               "[UP/DOWN] SELECT ACTION   [X] CONFIRM   [SQUARE] INSTANT REPLAY   [O] SETLIST BROWSER",
-                               g_themeTrimSecondary, false, 1840);
+            drawStudioResults(fb, chart, g, selectedDiff, resultsCursor); // Interface Studio (ui_studio.h)
             flip();
             continue;
         }
@@ -10645,79 +10287,22 @@ int main() {
         // MACOS 26/27 SPATIAL LIQUID GLASS PAUSE STUDIO (STATE_PAUSED)
         // ====================================================================
         if (state == STATE_PAUSED) {
-            // Spatial backdrop dim tinted with user's active theme so in-game 3D highway sits cleanly behind frosted glass
-            uint32_t dimTint = lerpCol(g_themeBgPrimary, C(3, 6, 14), 175);
-            rectAlpha(fb, 0, 0, W, H, dimTint, 224);
-
-            uint32_t themeGlassBase = lerpCol(g_themeBgSecondary, C(10, 18, 36), 115);
-            uint32_t themeCardFill  = lerpCol(g_themeBgSecondary, C(14, 24, 46), 120);
-
-            // macOS 26/27 Translucent Frosted Glass Modal (1500 x 884 centered)
-            const int pmX = 210;
-            const int pmY = 88;
-            const int pmW = 1500;
-            const int pmH = 884;
-
-            drawLiquidGlassModal(fb, pmX, pmY, pmW, pmH, g_themeTrimPrimary, g_themeTrimSecondary, themeGlassBase);
-
-            // Top Floating Session Header Glass Card (y = pmY + 20 .. pmY + 144)
-            drawLiquidGlassBox(fb, pmX + 26, pmY + 20, pmW - 52, 124, 18, themeCardFill, g_themeTrimPrimary, 215, 2);
-            rectAlpha(fb, pmX + 52, pmY + 23, pmW - 104, 2, C(255, 255, 255), 175);
-            // Pulsing Theme Accent Live Indicator Orb + Outer Halo
-            fillEllipseAA(fb, (float)(pmX + 56), (float)(pmY + 48), 11.0f, 11.0f, g_themeTrimPrimary, 80);
-            fillEllipseAA(fb, (float)(pmX + 56), (float)(pmY + 48), 6.0f, 6.0f, C(255, 255, 255), 255);
-            drawTextHD(fb, pmX + 76, pmY + 32, "STUDIO SESSION PAUSED", g_themeTrimPrimary, true, 760);
-            char pauseSongInfo[256];
-            snprintf(pauseSongInfo, sizeof(pauseSongInfo), "%s  —  %s", chart.title.c_str(), chart.artist.c_str());
-            drawTextHD(fb, pmX + 52, pmY + 76, pauseSongInfo, g_themeFontPrimary, false, 880);
-
-            // Difficulty & Background Preset Glass Capsule on Top-Right (widened to 440px)
-            const int capW = 440;
-            drawLiquidGlassBox(fb, pmX + pmW - capW - 26, pmY + 32, capW, 58, 16,
-                               lerpCol(g_themeBgPrimary, C(12, 20, 38), 135), diffCols[selectedDiff], 225, 2);
-            char diffAndBgBuf[128];
-            const char* rawBg = g_mp4Player.getActiveBackdropName();
-            char cleanBg[64];
-            snprintf(cleanBg, sizeof(cleanBg), "%s", rawBg);
-            size_t bgLen = strlen(cleanBg);
-            if (bgLen > 4 && strcmp(cleanBg + bgLen - 4, ".mp4") == 0) {
-                cleanBg[bgLen - 4] = '\0';
-            }
-            snprintf(diffAndBgBuf, sizeof(diffAndBgBuf), "%s  •  BG: %s", diffNames[selectedDiff], cleanBg);
-            drawTextHDCentered(fb, pmX + pmW - 26 - capW / 2, pmY + 47, diffAndBgBuf, diffCols[selectedDiff], false, capW - 24);
-
-            // Live Glowing Song Timeline Conduit inside Header (y = pmY + 116)
-            double totalSongDur = chart.notes.empty() ? 180.0 : std::max(10.0, chart.notes.back().time + chart.notes.back().sustain);
-            int songPct = std::clamp((int)(( std::max(0.0, now) / totalSongDur ) * 100.0), 0, 100);
-            int progX = pmX + 52, progY = pmY + 116, progW = pmW - 330, progH = 16;
-            drawLiquidGlassBox(fb, progX, progY, progW, progH, 8, C(6, 12, 24), C(64, 96, 145), 205, 1);
-            int progFill = ((progW - 6) * songPct) / 100;
-            if (progFill > 0) {
-                drawLiquidGlassBox(fb, progX + 3, progY + 3, std::max(8, progFill), progH - 6, 5, g_themeTrimPrimary, C(255, 255, 255), 245, 1);
-            }
-
-            char progTimeBuf[64];
-            snprintf(progTimeBuf, sizeof(progTimeBuf), "%s / %s (%d%%)",
-                     formatTimeMMSS(std::max(0.0, now)).c_str(),
-                     formatTimeMMSS(totalSongDur).c_str(), songPct);
-            drawTextHDRight(fb, pmX + pmW - 52, pmY + 108, progTimeBuf, g_themeTrimSecondary, false, 240);
-
-            // Left Column (pmX + 34 .. pmX + 834): 8 macOS 26/27 Liquid Glass Action Capsules with Right Value Badges
+            // Interface Studio (ui_studio.h) : libelles et valeurs calcules ici, dessin dans drawStudioPause
             const char* itemLabels[10] = {
-                "RESUME PERFORMANCE",
-                "RESTART SONG FROM INTRO",
-                "DIFFICULTY LEVEL",
-                "FRET INPUT MODE",
-                "AUDIO CALIBRATION",
-                "VIDEO CALIBRATION",
-                "TIMING TOLERANCE",
-                "PRACTICE SECTION",
-                "BOT AUTOPLAY",
-                "QUIT TO SETLIST BROWSER"
+                "Resume",
+                "Restart the song",
+                "Difficulty",
+                "Input mode",
+                "Audio offset",
+                "Video offset",
+                "Timing tolerance",
+                "Practice section",
+                "Bot autoplay",
+                "Quit to the song list"
             };
 
             std::string valDiff = std::string("< ") + diffNames[selectedDiff] + " >";
-            std::string valMode = g_tapMode.load() ? "< TAP MODE (NO STRUM) >" : "< STRUM REQUIRED >";
+            std::string valMode = g_tapMode.load() ? "Tap mode" : "Strum";
             char valCalib[48];
             snprintf(valCalib, sizeof(valCalib), "< %+d ms >", g_calibMs.load());
             std::string valTol = std::string("< ") + timingToleranceName() + " >";
@@ -10732,8 +10317,8 @@ int main() {
             std::string valBot = g_botAutoplay.load() ? "< ON >" : "< OFF >";
 
             const char* itemBadges[10] = {
-                "PLAY",
-                "REPLAY",
+                "",
+                "",
                 valDiff.c_str(),
                 valMode.c_str(),
                 valCalib,
@@ -10741,96 +10326,9 @@ int main() {
                 valTol.c_str(),
                 valSec.c_str(),
                 valBot.c_str(),
-                "EXIT"
+                ""
             };
-
-            for (int i = 0; i < 10; i++) {
-                int bx = pmX + 34;
-                int by = pmY + 158 + i * 68;
-                int bw = 800;
-                int bh = 60;
-                bool sel = (i == pauseCursor);
-                if (sel) {
-                    drawSlantedButton(fb, bx, by, bw, bh, 0.14f, C(250, 250, 252), g_themeTrimPrimary, 3);
-                    drawLiquidGlassBox(fb, bx + 14, by + 12, 10, bh - 24, 5, g_themeTrimPrimary, C(255, 255, 255), 245, 1);
-                    drawTextHD(fb, bx + 38, by + 20, itemLabels[i], C(12, 18, 30), false, 410);
-                    drawLiquidGlassBox(fb, bx + bw - 332, by + 11, 316, bh - 22, 12,
-                                       lerpCol(g_themeBgPrimary, C(10, 18, 34), 120), g_themeTrimPrimary, 235, 2);
-                    drawTextHDCentered(fb, bx + bw - 174, by + 20, itemBadges[i], g_themeTrimPrimary, false, 296);
-                } else {
-                    drawSlantedButton(fb, bx, by, bw, bh, 0.14f,
-                                      themeCardFill, lerpCol(g_themeTrimSecondary, C(64, 92, 138), 140), 2);
-                    drawTextHD(fb, bx + 34, by + 20, itemLabels[i], g_themeFontPrimary, false, 410);
-                    drawLiquidGlassBox(fb, bx + bw - 332, by + 12, 316, bh - 24, 12,
-                                       lerpCol(g_themeBgPrimary, C(6, 12, 24), 160), C(56, 82, 120), 190, 1);
-                    drawTextHDCentered(fb, bx + bw - 174, by + 20, itemBadges[i], g_themeFontSecondary, false, 296);
-                }
-            }
-
-            // Right Column (pmX + 862 .. pmX + pmW - 34): 4 Colorful Liquid Glass Live Telemetry Bento Cards
-            int statX = pmX + 862;
-            int statW = 604;
-            int totalJudged = g.notesHit + g.misses;
-            int accPct = (totalJudged > 0) ? (g.notesHit * 100) / totalJudged : 100;
-            int curStars = g.getStarRating();
-
-            char scBuf[32], streakBuf[64], accBuf[64], spBuf[64];
-            formatCommaScoreBuf(g.score, scBuf, sizeof(scBuf));
-            snprintf(streakBuf, sizeof(streakBuf), "%d STREAK  •  %dx MULTIPLIER", g.combo, g.mult());
-            snprintf(accBuf, sizeof(accBuf), "%d%%  (%d / %d NOTES HIT)", accPct, g.notesHit, totalJudged);
-            snprintf(spBuf, sizeof(spBuf), "%d / 5 STARS  •  OVERDRIVE: %d%%", curStars, (int)g.starPower);
-
-            const char* cardTitles[4] = {
-                "LIVE GIG SCORE",
-                "COMBO STREAK & MULTIPLIER",
-                "PRECISION & NOTE ACCURACY",
-                "STAR RATING & STAR POWER"
-            };
-            const char* cardValues[4] = { scBuf, streakBuf, accBuf, spBuf };
-            const uint32_t cardAccents[4] = {
-                C(253, 224, 71),
-                C(192, 132, 252),
-                (accPct >= 95) ? C(52, 211, 153) : C(250, 204, 21),
-                g_themeTrimPrimary
-            };
-
-            for (int c = 0; c < 4; c++) {
-                int cy = pmY + 158 + c * 158;
-                int ch = 142;
-                drawLiquidGlassBox(fb, statX, cy, statW, ch, 18, themeCardFill, cardAccents[c], 198, 2);
-                rectAlpha(fb, statX + 24, cy + 3, statW - 48, 2, C(255, 255, 255), 165);
-                drawLiquidGlassBox(fb, statX + 14, cy + 18, 10, ch - 36, 5, cardAccents[c], C(255, 255, 255), 245, 1);
-                drawTextHD(fb, statX + 40, cy + 18, cardTitles[c], g_themeFontSecondary, false, statW - 64);
-                drawTextHD(fb, statX + 40, cy + 56, cardValues[c], cardAccents[c], (c == 0), statW - 64);
-
-                // Card 0: Live 5-Star Mini Gold Star Emblems on the right side of Score Card
-                if (c == 0) {
-                    for (int s = 0; s < 5; s++) {
-                        int sx = statX + statW - 216 + s * 42;
-                        int sy = cy + 72;
-                        if (s < curStars) {
-                            drawGoldStarEmblemScaled(fb, sx, sy, 0.32f, 1.0, C(234, 179, 8), C(253, 224, 71), C(20, 26, 38));
-                        } else {
-                            drawGoldStarEmblemScaled(fb, sx, sy, 0.30f, 0.0, C(55, 68, 92), C(30, 41, 59), C(15, 23, 42));
-                        }
-                    }
-                } else {
-                    // Glowing progress meter bar inside cards 1, 2 & 3 (Multiplier Pips, Accuracy, Star Power)
-                    int mPct = (c == 1) ? (g.multiplierPips() * 10) : ((c == 2) ? accPct : (int)g.starPower);
-                    int mBarX = statX + 40, mBarY = cy + 108, mBarW = statW - 68, mBarH = 14;
-                    drawLiquidGlassBox(fb, mBarX, mBarY, mBarW, mBarH, 7, C(6, 12, 22), C(52, 76, 112), 205, 1);
-                    int mFill = ((mBarW - 4) * std::clamp(mPct, 0, 100)) / 100;
-                    if (mFill > 0) {
-                        drawLiquidGlassBox(fb, mBarX + 2, mBarY + 2, std::max(6, mFill), mBarH - 4, 5, cardAccents[c], C(255, 255, 255), 240, 1);
-                    }
-                }
-            }
-
-            // Bottom Pause Footer Capsule inside Liquid Glass Modal
-            drawLiquidGlassBox(fb, pmX + 26, pmY + pmH - 72, pmW - 52, 52, 16, themeGlassBase, g_themeTrimPrimary, 205, 2);
-            drawTextHDCentered(fb, W / 2, pmY + pmH - 60,
-                               "[X] CONFIRM     [LEFT/RIGHT] ADJUST     [SQUARE] SWITCH BG VIDEO     [OPTIONS] RESUME",
-                               g_themeTrimSecondary, false, pmW - 90);
+            drawStudioPause(fb, chart, g, selectedDiff, pauseCursor, itemLabels, itemBadges, 10, now);
         }
 
         flip();
