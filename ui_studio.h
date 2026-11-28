@@ -729,4 +729,55 @@ static void uiToast(uint32_t* fb, const char* text, int y = 900) {
     uiText(fb, W / 2, y + 14, text, UI_TEXT, UIF_BODY, UI_ALIGN_CENTER);
 }
 
+// ---------------------------------------------------------------- Ecran de jeu (habillage uniquement)
+// La piste, les notes et les rails (jauge de rock, Star Power, serie / multiplicateur) ne changent
+// pas : seuls le cadre du score et les messages poses a cote de la piste passent en style Studio.
+static void drawStudioGameScore(uint32_t* fb, const Game& g) {
+    const int x = 1396, y = 786, w = 424, h = 124;
+    uiRoundRect(fb, x, y, w, h, 18, UI_BG0, 215);
+    char score[32];
+    formatCommaScoreBuf(g.score, score, sizeof(score));
+    uiText(fb, x + 24, y + 14, "Score", UI_TEXT3, UIF_SMALL);
+    uiText(fb, x + 24, y + 42, score, UI_TEXT, UIF_HEADING, UI_ALIGN_LEFT, 220);
+    // Etoiles : pleines + progression vers la suivante
+    double prog = 0.0;
+    int stars = g.getStarRating(&prog);
+    const char* star = "\xE2\x98\x85";
+    int sw = uiTextWidth(star, UIF_BODY_B) + 4;
+    int sx = x + w - 24 - 5 * sw;
+    for (int i = 0; i < 5; i++)
+        uiText(fb, sx + i * sw, y + 16, star, i < stars ? (g.spActive ? 0xFF6EC8FFu : uiAccent()) : UI_LINE, UIF_BODY_B);
+    if (stars < 5) {
+        uiRoundRect(fb, sx, y + 58, 5 * sw - 4, 5, 2, UI_LINE);
+        uiRoundRect(fb, sx, y + 58, std::max(5, (int)((5 * sw - 4) * std::clamp(prog, 0.0, 1.0))), 5, 2, uiAccent());
+    }
+    char comboBuf[48];
+    snprintf(comboBuf, sizeof(comboBuf), "%d", g.combo);
+    uiText(fb, x + w - 24, y + 76, comboBuf, UI_TEXT2, UIF_BODY_B, UI_ALIGN_RIGHT);
+    uiText(fb, x + w - 32 - uiTextWidth(comboBuf, UIF_BODY_B), y + 80, "Combo", UI_TEXT3, UIF_SMALL, UI_ALIGN_RIGHT);
+}
+
+// Fin de morceau : bandeau centre
+static void drawStudioSongOutro(uint32_t* fb, const Game& g) {
+    const bool fc = (g.notesHit > 0 && g.misses == 0 && g.overstrums == 0);
+    const int w = 820, h = 170, x = (W - w) / 2, y = 320;
+    uiRoundRect(fb, x, y, w, h, 24, UI_SURF, 240);
+    uiText(fb, W / 2, y + 30, fc ? "Full combo!" : "Song complete", fc ? uiAccent() : UI_TEXT, UIF_TITLE, UI_ALIGN_CENTER);
+    uiText(fb, W / 2, y + 96, "Preparing your results...", UI_TEXT2, UIF_BODY, UI_ALIGN_CENTER);
+    static const UiHint hint[] = { {'X', "Continue"} };
+    uiHintBar(fb, W / 2 - 80, y + h - 44, hint, 1);
+}
+
+// Invite "passer l'intro" (R1, orange a la guitare)
+static void drawStudioSkipIntro(uint32_t* fb) {
+    const char* label = "Skip intro";
+    int tw = uiTextWidth(label, UIF_BODY) + 110;
+    int x = W / 2 - tw / 2, y = 210;
+    uiRoundRect(fb, x, y, tw, 56, 28, UI_BG0, 215);
+    int kx = x + 22;
+    if (g_hdGuitarHints) { uiDot(fb, kx + 14, y + 28, 12, g_hdGemCols[4]); kx += 36; }
+    else { uiRoundRect(fb, kx, y + 13, 40, 30, 8, UI_LINE); uiText(fb, kx + 20, y + 28 - uiLineHeight(UIF_SMALL_B) / 2, "R1", UI_TEXT, UIF_SMALL_B, UI_ALIGN_CENTER); kx += 52; }
+    uiText(fb, kx, y + 28 - uiLineHeight(UIF_BODY) / 2, label, UI_TEXT, UIF_BODY);
+}
+
 #endif // UI_STUDIO_H

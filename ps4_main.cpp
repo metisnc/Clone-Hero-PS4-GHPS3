@@ -1744,95 +1744,7 @@ static void drawCloneHeroScoreBoxHUD(uint32_t* fb, const Game& g, const Chart& c
     drawTextHD(fb, (int)orbCx - 3,  (int)orbCy - 19, multNumStr, C(0, 0, 0), true);
     drawTextHD(fb, (int)orbCx - 5,  (int)orbCy - 21, multNumStr, C(255, 255, 255), true);
 
-    // =========================================================================
-    // 4. BOTTOM-RIGHT GH5 / MACOS LIQUID GLASS SCORE CAPSULE, STAR & ODOMETER
-    // =========================================================================
-    const int sbX = 1396;
-    const int sbY = 796;
-    const int sbW = 324;
-    const int sbH = 50;
-
-    // 4A. Attached Lower 4-Cell Precision Rolling-Drum Odometer Box (x = 1468, y = 844, w = 192, h = 44)
-    const int odoX = sbX + 72;
-    const int odoY = sbY + sbH - 2;
-    const int odoW = 192;
-    const int odoH = 44;
-
-    // Outer diamond-cut titanium & neon trim frame for lower odometer
-    uint32_t odoAccent = g.spActive ? C(56, 189, 248) : C(245, 158, 11);
-    drawLiquidGlassBox(fb, odoX - 4, odoY, odoW + 8, odoH + 4, 9, 2, C(6, 10, 18), C(182, 196, 218), 250);
-    gradRectV(fb, odoX, odoY + 2, odoW, odoH - 2, C(8, 12, 20), C(24, 30, 42));
-    hline(fb, odoX + 3, odoX + odoW - 3, odoY + odoH, 2, odoAccent);
-
-    int clampedCombo = std::min(9999, g.combo);
-    char comboDigits[8];
-    snprintf(comboDigits, sizeof(comboDigits), "%4d", clampedCombo);
-    float rollFrac = std::clamp((float)g.combo - s_smoothCombo, -1.0f, 1.0f);
-    int cellW = odoW / 4;
-
-    for (int d = 0; d < 4; d++) {
-        int cx = odoX + d * cellW;
-        // 3D Cylindrical vertical drum shading inside each digit tumbler wheel
-        for (int py = 3; py < odoH - 3; py++) {
-            float ny = (float)(py - 3) / (float)std::max(1, odoH - 7);
-            float cyl = 4.0f * ny * (1.0f - ny);
-            uint32_t drumCol = lerpCol(C(4, 6, 12), C(40, 48, 66), (int)(cyl * 255.0f));
-            hline(fb, cx + 2, cx + cellW - 2, odoY + py, 1, drumCol);
-        }
-        // Top & bottom curved crystal reflection bands on each tumbler wheel
-        hlineAlpha(fb, cx + 3, cx + cellW - 3, odoY + 6, 2, C(255, 255, 255), 52);
-        hlineAlpha(fb, cx + 3, cx + cellW - 3, odoY + odoH - 6, 1, odoAccent, 68);
-        if (d > 0) {
-            vline(fb, cx, odoY + 2, odoY + odoH - 2, 2, C(4, 6, 10));
-            vline(fb, cx + 1, odoY + 4, odoY + odoH - 4, 1, C(118, 134, 158));
-        }
-        char chDig = comboDigits[d];
-        if (chDig != ' ') {
-            bool rolling = (d == 3) || (d == 2 && (g.combo % 10 == 0) && g.combo > 0);
-            int yRoll = rolling ? (int)(rollFrac * 8.0f) : 0;
-            char digStr[2] = { chDig, '\0' };
-            uint32_t amberCol = g.spActive
-                ? C(165, 243, 252)
-                : lerpCol(C(251, 191, 36), C(255, 251, 235), (int)(s_comboPulse * 215.0f));
-            int dy = std::clamp(odoY + 9 + yRoll, odoY + 2, odoY + odoH - 26);
-            drawTextHDCentered(fb, cx + cellW / 2 + 1, dy + 1, digStr, C(0, 0, 0), false);
-            drawTextHDCentered(fb, cx + cellW / 2,     dy,     digStr, amberCol, false);
-        } else {
-            // Subtle dim '0' ghost wheel on leading unused digits for authentic mechanical odometer look
-            drawTextHDCentered(fb, cx + cellW / 2, odoY + 9, "0", C(36, 44, 60), false);
-        }
-    }
-
-    // 4B. Top Horizontal Brushed-Titanium & Liquid Glass Score Capsule ("79,434")
-    uint32_t sbTrim = g.spActive ? C(56, 189, 248) : C(212, 222, 238);
-    drawLiquidGlassBox(fb, sbX - 4, sbY - 4, sbW + 8, sbH + 8, 12, 2, C(12, 16, 26), sbTrim, 250);
-    gradRectV(fb, sbX, sbY, sbW, sbH / 2, C(68, 78, 96), C(16, 20, 30));
-    gradRectV(fb, sbX, sbY + sbH / 2, sbW, sbH - sbH / 2, C(8, 12, 20), C(38, 46, 62));
-    hlineAlpha(fb, sbX + 6, sbX + sbW - 6, sbY + 2, 2, C(255, 255, 255), 180);
-    hlineAlpha(fb, sbX + 6, sbX + sbW - 6, sbY + sbH - 2, 2, g.spActive ? C(56, 189, 248) : C(148, 163, 184), 175);
-
-    char scoreStr[32];
-    formatCommaScoreBuf(g.score, scoreStr, sizeof(scoreStr));
-    drawTextHDRight(fb, sbX + sbW - 56, sbY + 8, scoreStr, C(0, 0, 0), true, sbW - 68);
-    drawTextHDRight(fb, sbX + sbW - 58, sbY + 6, scoreStr, C(255, 255, 255), true, sbW - 68);
-
-    // 4C. Overlapping 5-Pointed 3D 10-Facet Gold Star on the Right End of the Score Box
-    double starProgress = 0.0;
-    int curStars = g.getStarRating(&starProgress);
-    int starCx = sbX + sbW - 6;
-    int starCy = sbY + sbH / 2 + 2;
-    fillEllipseAA(fb, (float)starCx, (float)starCy, 54.0f, 54.0f, g.spActive ? C(56, 189, 248) : C(250, 204, 21), 95);
-    fillEllipseAA(fb, (float)starCx, (float)starCy, 39.0f, 39.0f, C(254, 240, 138), 115);
-    drawGoldStarEmblem(fb, starCx, starCy, starProgress,
-                       C(217, 119, 6), C(254, 240, 138), C(28, 22, 12));
-    if (curStars > 0) {
-        fillEllipseAA(fb, (float)starCx, (float)starCy, 16.5f, 16.5f, C(12, 16, 24), 235);
-        fillEllipseAA(fb, (float)starCx, (float)starCy, 14.0f, 14.0f, C(28, 20, 8), 245);
-        char starNumBuf[8];
-        snprintf(starNumBuf, sizeof(starNumBuf), "%d", curStars);
-        drawTextHDCentered(fb, starCx + 1, starCy - 13, starNumBuf, C(0, 0, 0), false);
-        drawTextHDCentered(fb, starCx,     starCy - 14, starNumBuf, C(255, 255, 255), false);
-    }
+    // 4. Cadre du score : dessine par drawStudioGameScore (ui_studio.h), appele apres ce HUD
 }
 
 // High-Definition SDF-Sharpened Scaled Lyric Renderer with Built-In 360-Degree Dark Obsidian Outline
@@ -10228,25 +10140,17 @@ int main() {
         // ====================================================================
         if (state != STATE_PAUSED) {
             drawCloneHeroScoreBoxHUD(fb, g, chart, now);
+            drawStudioGameScore(fb, g); // Interface Studio (ui_studio.h)
             drawGameplayLyrics(fb, chart, now);
 
             // Post-Song Stadium Crowd Cheering Finale Banner (before transitioning to Gig Summary)
-            if (songOutroFrames > 0) {
-                int bannerW = 880, bannerH = 172;
-                int bx = (W - bannerW) / 2, by = 316;
-                drawLiquidGlassModal(fb, bx, by, bannerW, bannerH, C(253, 224, 71), g_themeTrimPrimary);
-                bool fc = (g.notesHit > 0 && g.misses == 0 && g.overstrums == 0);
-                drawTextHDCentered(fb, W / 2, by + 26, fc ? "FULL COMBO! CROWD GOES WILD!" : "SONG COMPLETE!", C(253, 224, 71), true, bannerW - 48);
-                drawTextHDCentered(fb, W / 2, by + 92, "STADIUM OVATION  •  PREPARING GIG SUMMARY...", C(241, 245, 249), false, bannerW - 48);
-                drawTextHDCentered(fb, W / 2, by + 126, "PRESS [X] TO CONTINUE", g_themeTrimPrimary, false, bannerW - 48);
-            }
+            if (songOutroFrames > 0) drawStudioSongOutro(fb, g); // Interface Studio
 
             // R1 Skip Intro Prompt (When > 3.0s until next note)
             for (size_t i = g.first; i < chart.notes.size(); i++) {
                 if (!chart.notes[i].hit && !chart.notes[i].missed && chart.notes[i].time > now) {
                     if (chart.notes[i].time - now > 3.0) {
-                        drawLiquidGlassBox(fb, W / 2 - 245, 216, 490, 48, 16, C(12, 20, 38), g_themeTrimPrimary, 165, 2);
-                        drawTextHDCentered(fb, W / 2, 226, "PRESS R1 TO SKIP INTRO", g_themeTrimPrimary, false, 450);
+                        drawStudioSkipIntro(fb); // Interface Studio
                     }
                     break;
                 }

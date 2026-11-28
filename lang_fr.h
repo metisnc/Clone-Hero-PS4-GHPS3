@@ -513,6 +513,8 @@ static const TrEntry g_trFr[] = {
     { "Resume", "Reprendre" },
     { "Full combo!", "Full combo !" },
     { "Song complete", "Morceau terminé" },
+    { "Preparing your results...", "Préparation des résultats..." },
+    { "Skip intro", "Passer l'intro" },
     { "Full combo", "Full combo" },
     { "Five stars", "Cinq étoiles" },
     { "Great show", "Super concert" },
