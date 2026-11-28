@@ -5199,6 +5199,22 @@ static void* audioThread(void*) {
             g_uiPressed.fetch_or(pressed);
         }
 
+        // Repetition automatique haut / bas dans les menus (strum ou croix maintenus) :
+        // 1re repetition apres ~375 ms, puis toutes les ~75 ms, et ~32 ms apres 2,3 s de maintien.
+        // (une boucle = GRAIN echantillons = ~10,7 ms)
+        {
+            static int s_navHoldTicks = 0, s_navHoldBits = 0;
+            int dirBits = (state != STATE_PLAYING) ? (b & (ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN)) : 0;
+            if (dirBits != 0 && dirBits == s_navHoldBits) {
+                int t = ++s_navHoldTicks;
+                int period = (t > 250) ? 3 : 7;
+                if (t >= 35 && ((t - 35) % period) == 0) g_uiPressed.fetch_or(dirBits);
+            } else {
+                s_navHoldBits = dirBits;
+                s_navHoldTicks = 0;
+            }
+        }
+
         // Assistant de calibrage : horodatage des strums (meme formule que songTime(), sans calib_ms)
         if (g_calibAudioActive.load() &&
             (pressed & (ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN | ORBIS_PAD_BUTTON_CROSS))) {
