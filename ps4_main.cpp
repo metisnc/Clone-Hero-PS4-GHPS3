@@ -5743,6 +5743,8 @@ static void calibWizardInput(int pressed) {
     }
 }
 
+// Dessin des assistants de calibrage redirige vers l'interface Studio (polices, panneau arrondi)
+#define drawTextHDCentered(fb_, x_, y_, s_, col_, large_, ...) uiText(fb_, x_, y_, s_, (col_) == C(253, 224, 71) ? uiAccent() : (col_) == C(255, 255, 255) ? UI_TEXT : (col_) == C(186, 200, 218) ? UI_TEXT2 : (col_), (large_) ? UIF_HEADING : UIF_BODY, UI_ALIGN_CENTER, 1100)
 static void drawCalibWizard(uint32_t* fb) {
     if (g_calibWizard == CALIB_NONE) return;
     if (g_ghConnected.load()) {
@@ -5750,9 +5752,9 @@ static void drawCalibWizard(uint32_t* fb) {
         g_tiltSmooth = (g_tiltSmooth < 0.0f) ? raw : g_tiltSmooth * 0.85f + raw * 0.15f;
     }
 
-    rectAlpha(fb, 0, 0, W, H, C(3, 8, 18), 210);
-    const int mw = 1180, mh = 600, mx = (W - mw) / 2, my = (H - mh) / 2;
-    borderRect(fb, mx, my, mw, mh, 3, C(10, 20, 36), C(253, 224, 71));
+    const int mw = 1180, mh = 600;
+    int mx, my;
+    uiModal(fb, mw, mh, &mx, &my);
     const uint32_t white = C(255, 255, 255), soft = C(186, 200, 218), green = C(52, 211, 153),
                    yellow = C(253, 224, 71), red = C(248, 113, 113);
     char buf[200];
@@ -5903,6 +5905,8 @@ static void drawCalibWizard(uint32_t* fb) {
         }
     }
 }
+
+#undef drawTextHDCentered
 
 int main() {
     OrbisUserServiceInitializeParams up; up.priority = ORBIS_KERNEL_PRIO_FIFO_LOWEST;
