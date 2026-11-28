@@ -6938,59 +6938,56 @@ int main() {
                 // ------------------------------------------------------------
                 // RIGHT SIDEBAR: THEME STUDIO VS HIGHWAY TESTER (y = 128..898, Zero Overlap with Top Tabs!)
                 // ------------------------------------------------------------
-                if (g_settingsSubMenu == 0) {
-                    // Right Card 1: Interactive 2D HSV Color Square & Sliders Studio (y = 128..444)
-                    drawHsvColorSquareCard(fb, 1400, 128, 440, 316);
-
-                    // Right Card 2: Live UI Element Theme Preview Bento Box (y = 456..898)
-                    borderRect(fb, 1400, 456, 440, 442, 2, lerpCol(g_themeBgSecondary, C(12, 20, 36), 140), g_themeTrimPrimary);
-                    drawTextHDCentered(fb, 1620, 468, "LIVE THEME PREVIEW", g_themeTrimPrimary, false, 400);
-
-                    // Sample Action Button 1 (Selected state)
-                    drawSlantedButton(fb, 1424, 502, 392, 46, 0.14f, C(250, 250, 252), g_themeTrimPrimary, 3);
-                    drawTextHDCentered(fb, 1620, 513, "ACTIVE SELECTION BUTTON", C(12, 18, 30), false, 368);
-
-                    // Sample Action Button 2 (Secondary state)
-                    drawSlantedButton(fb, 1424, 558, 392, 46, 0.14f, g_themeBgSecondary, C(64, 92, 138), 2);
-                    drawTextHDCentered(fb, 1620, 569, "SECONDARY GLASS CAPSULE", g_themeFontSecondary, false, 368);
-
-                    // Sample Badge Pills (Strictly bounded inside 188px width)
-                    drawLiquidGlassBox(fb, 1424, 616, 188, 36, 8, g_themeBgPrimary, g_themeTrimPrimary, 210, 1);
-                    drawTextHDCentered(fb, 1518, 622, "TRIM 1 (PRIMARY)", g_themeTrimPrimary, false, 174);
-                    drawLiquidGlassBox(fb, 1628, 616, 188, 36, 8, g_themeBgSecondary, g_themeTrimSecondary, 210, 1);
-                    drawTextHDCentered(fb, 1722, 622, "TRIM 2 (ACCENT)", g_themeTrimSecondary, false, 174);
-
-                    // Sample Typography (Using regular HD font so neither line truncates!)
-                    drawTextHD(fb, 1424, 666, "Song Title (Primary Font)", g_themeFontPrimary, false, 392);
-                    drawTextHD(fb, 1424, 698, "Artist & Details (Subtitle Font)", g_themeFontSecondary, false, 392);
-
-                    // Highway & Receptor Color Bar
-                    drawLiquidGlassBox(fb, 1424, 738, 392, 42, 10, g_themeHighwayTint, g_themeTrimPrimary, 220, 1);
-                    drawTextHDCentered(fb, 1620, 747, "HIGHWAY & RECEPTOR GLOW", g_themeReceptorGlow, false, 372);
-
-                    char prLabel[96];
-                    snprintf(prLabel, sizeof(prLabel), "Preset: %s", g_themePresetNames[g_themePresetIdx]);
-                    drawTextHDCentered(fb, 1620, 846, prLabel, g_themeTrimSecondary, false, 408);
-                } else {
-                    // Right Card 1: Interactive 2D HSV Color Square (y = 128..444)
-                    drawHsvColorSquareCard(fb, 1400, 128, 440, 316);
-
-                    // Right Card 2: Live Highway & 5-Fret Raised-Gem Receptor Tester Card (y = 456..898)
-                    borderRect(fb, 1400, 456, 440, 442, 2, lerpCol(g_themeBgSecondary, C(12, 20, 34), 120), g_themeTrimPrimary);
-                    drawTextHDCentered(fb, 1620, 468, "HIGHWAY & FRET TESTER", g_themeTrimPrimary, false, 400);
-                    drawHighwayPreviewCard(fb, 1515, 500, 210, 224, fretboardTheme);
-                    drawTextHDCentered(fb, 1620, 734, highwayName(fretboardTheme), g_themeTrimSecondary, false, 400);
-
-                    int liveHeld = g_held.load();
-                    for (int l = 0; l < 5; l++) {
-                        float rcx = 1464.0f + l * 78.0f;
-                        float rcy = 796.0f;
-                        bool isFretHeld = ((liveHeld >> l) & 1) != 0;
-                        drawCloneHeroReceptor(fb, rcx, rcy, 32.0f, 14.5f, col[l], bright[l], isFretHeld, true);
-                        drawTextHDCentered(fb, (int)rcx, 822, getShortButtonMaskName(g_laneMasks[l].load()),
-                                           isFretHeld ? C(255, 255, 255) : C(148, 163, 184), false, 74);
+                // Interface Studio : panneau contextuel (Themes : couleurs ; Pistes : apercu ; Commandes : test des frettes)
+                {
+                    const int px = 1400, py = 128, pw = 440;
+                    if (g_settingsSubMenu == 0) {
+                        uiRoundRect(fb, px, py, pw, 770, 20, UI_SURF);
+                        uiText(fb, px + 32, py + 28, "Colors", UI_TEXT, UIF_BODY_B);
+                        uiText(fb, px + 32, py + 64, g_themePresetNames[g_themePresetIdx], UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, pw - 64);
+                        // 8 emplacements de couleur, celui en cours d'edition est entoure
+                        for (int sl = 0; sl < NUM_COLOR_SLOTS; sl++) {
+                            int cx = px + 58 + (sl % 4) * 104, cy = py + 140 + (sl / 4) * 104;
+                            uint32_t c = hsvToRgbCol(g_themeSlotH[sl], g_themeSlotS[sl], g_themeSlotV[sl]);
+                            if (sl == g_activeColorSlot) uiDot(fb, cx, cy, 34, UI_TEXT);
+                            uiDot(fb, cx, cy, 29, UI_SURF);
+                            uiDot(fb, cx, cy, 26, c);
+                        }
+                        uiText(fb, px + 32, py + 330, g_themeSlotNames[g_activeColorSlot], UI_TEXT2, UIF_SMALL, UI_ALIGN_LEFT, pw - 64);
+                        // Teinte, saturation, luminosite de l'emplacement en cours
+                        const int bx = px + 32, bw = pw - 64;
+                        int hh = g_themeSlotH[g_activeColorSlot], ss = g_themeSlotS[g_activeColorSlot], vv = g_themeSlotV[g_activeColorSlot];
+                        const char* names[3] = { "Hue", "Saturation", "Brightness" };
+                        for (int k = 0; k < 3; k++) {
+                            int yy = py + 380 + k * 80;
+                            uiText(fb, bx, yy, names[k], UI_TEXT3, UIF_SMALL);
+                            for (int xx = 0; xx < bw; xx++) {
+                                uint32_t c = k == 0 ? hsvToRgbCol(xx * 359 / bw, 85, 95)
+                                           : k == 1 ? hsvToRgbCol(hh, xx * 100 / bw, std::max(30, vv))
+                                                    : hsvToRgbCol(hh, ss, xx * 100 / bw);
+                                rect(fb, bx + xx, yy + 34, 1, 10, c);
+                            }
+                            int val = k == 0 ? hh * bw / 359 : k == 1 ? ss * bw / 100 : vv * bw / 100;
+                            uiDot(fb, bx + val, yy + 39, 10, UI_TEXT);
+                            uiDot(fb, bx + val, yy + 39, 6, UI_SURF);
+                        }
+                        // Apercu : une ligne selectionnee avec la couleur d'accent
+                        uiText(fb, px + 32, py + 630, "Preview", UI_TEXT3, UIF_SMALL);
+                        uiRoundRect(fb, px + 32, py + 666, pw - 64, 64, 12, UI_SURF_HI);
+                        uiRoundRect(fb, px + 32, py + 680, 5, 36, 2, uiAccent());
+                        uiText(fb, px + 58, py + 682, "Selected item", UI_TEXT, UIF_BODY_B);
+                    } else if (g_settingsSubMenu == 2 || g_settingsSubMenu == 4) {
+                        uiRoundRect(fb, px, py, pw, 770, 20, UI_SURF);
+                        uiText(fb, px + 32, py + 28, g_settingsSubMenu == 2 ? "Highway" : "Fret test", UI_TEXT, UIF_BODY_B);
+                        uiText(fb, px + 32, py + 64, g_settingsSubMenu == 2 ? highwayName(fretboardTheme) : "Press the frets to try them",
+                               UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, pw - 64);
+                        drawHighwayPreviewCard(fb, px + (pw - 260) / 2, py + 120, 260, 420, fretboardTheme);
+                        int liveHeld = g_held.load();
+                        for (int l = 0; l < 5; l++) {
+                            float rcx = (float)(px + 64 + l * 78), rcy = (float)(py + 620);
+                            drawCloneHeroReceptor(fb, rcx, rcy, 32.0f, 14.5f, col[l], bright[l], ((liveHeld >> l) & 1) != 0, true);
+                        }
                     }
-                    drawTextHDCentered(fb, 1620, 858, "Song MP4 Priority: Active", C(52, 211, 153), false, 400);
                 }
             }
 
