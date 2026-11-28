@@ -4629,7 +4629,7 @@ static void drawPSButtonIcon(uint32_t* fb, float cx, float cy, float r, char typ
     }
 }
 
-struct Ev { double t; int held; int justPressed; bool isTap; int src; }; // src : 1 guitare, 2 manette, 3 tap
+struct Ev { double t; int held; int justPressed; bool isTap; int src; int dir; }; // src : 1 guitare, 2 manette, 3 tap ; dir : 1 haut, 2 bas
 
 // ---- Journal des entrees : /data/GH/input_log.txt, reecrit a chaque morceau ----
 static FILE* g_inputLog = nullptr;
@@ -5358,9 +5358,11 @@ static void* audioThread(void*) {
             bool tapTriggered = g_tapMode.load() && (justPressedFrets != 0);
             if (padStrum || guitarStrums > 0 || tapTriggered) {
                 double t = songTime();
+                const int ghDir = (int)g_ghStrumLastDir.load();
                 auto push = [&](int jp, bool isTap, int src) {
                     uint32_t h = g_head.load();
-                    g_ring[h % 256] = {t, held, jp, isTap, src};
+                    int dir = src == 1 ? ghDir : src == 2 ? ((padOnlyButtons & ORBIS_PAD_BUTTON_UP) ? 1 : 2) : 0;
+                    g_ring[h % 256] = {t, held, jp, isTap, src, dir};
                     g_head.store(h + 1);
                 };
                 int first = 1;
@@ -10171,8 +10173,9 @@ int main() {
                 while (t != g_head.load()) {
                     Ev e = g_ring[t % 256];
                     char mb[8];
-                    inputLogf("%9.3f  STRUM  %-7s frettes=%s", e.t,
-                              e.src == 1 ? "guitare" : e.src == 2 ? "manette" : "tap", inputLogMask(e.held, mb));
+                    inputLogf("%9.3f  STRUM  %-7s %-4s frettes=%s", e.t,
+                              e.src == 1 ? "guitare" : e.src == 2 ? "manette" : "tap",
+                              e.dir == 1 ? "haut" : e.dir == 2 ? "bas" : "-", inputLogMask(e.held, mb));
                     g.strum(e.t, e.held, e.justPressed, e.isTap);
                     t++;
                 }

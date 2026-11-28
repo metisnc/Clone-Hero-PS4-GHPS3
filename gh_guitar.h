@@ -184,6 +184,7 @@ static std::atomic<float>    g_ghWhammy{0.0f};
 static std::atomic<int>      g_ghTiltRest{-1};
 static std::atomic<uint32_t> g_ghReports{0};
 static std::atomic<uint32_t> g_ghStrumCount{0}; // +1 a chaque coup de mediator (haut ou bas)
+static std::atomic<uint32_t> g_ghStrumLastDir{0}; // direction du dernier coup : 1 haut, 2 bas (journal)
 
 static inline bool ghBit(const uint8_t* r, int len, GhBit b) {
     return b.byte < len && (r[b.byte] & b.mask) == b.mask;
@@ -214,7 +215,10 @@ static void ghDecode(const uint8_t* r, int len) {
     // envoie un rapport toutes les ~8 ms ; un strum tres bref peut tomber entre deux lectures.
     // On compte donc chaque nouvelle pression haut/bas ici, au rythme du dongle.
     static int s_prevHat = GH_HAT_NONE;
-    if ((hat == GH_HAT_UP || hat == GH_HAT_DOWN) && hat != s_prevHat) g_ghStrumCount.fetch_add(1);
+    if ((hat == GH_HAT_UP || hat == GH_HAT_DOWN) && hat != s_prevHat) {
+        g_ghStrumLastDir.store(hat == GH_HAT_UP ? 1 : 2);
+        g_ghStrumCount.fetch_add(1);
+    }
     s_prevHat = hat;
     g_ghHat.store(hat);
     if (c.whammyByte < len) {
