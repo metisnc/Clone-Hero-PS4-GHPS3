@@ -50,6 +50,7 @@ extern "C" int sceSystemServiceLoadExec(const char* path, char* const argv[]);
 #include "rhythmverse_store.h"
 #include "mylivewallpapers_store.h"
 #include "gh_guitar.h"
+#include "lang.h"
 
 // CRITICAL FOR 1080P MP4 & MULTI-STEM OPUS DECODING ON PS4 ORBIS OS:
 // Unlock unlimited dynamic libc.prx heap growth (default PS4 libc heap is capped at 64MB!)
@@ -4912,6 +4913,7 @@ static void saveUserSettings() {
     fprintf(f, "calib_ms=%d\n", g_calibMs.load());
     fprintf(f, "video_ms=%d\n", g_videoMs.load());
     fprintf(f, "timing_tolerance=%d\n", g_timingTolerance.load());
+    fprintf(f, "language=%d\n", g_language);
     fprintf(f, "ctrl_preset=%d\n", controllerPreset);
     fprintf(f, "song_sort_mode=%d\n", g_songSortMode);
     fprintf(f, "theme_preset=%d\n", g_themePresetIdx);
@@ -4958,6 +4960,7 @@ static void loadUserSettings() {
         else if (k == "calib_ms") g_calibMs.store(std::clamp(val, -250, 250));
         else if (k == "video_ms") g_videoMs.store(std::clamp(val, -250, 250));
         else if (k == "timing_tolerance") g_timingTolerance.store(std::clamp(val, 0, 2));
+        else if (k == "language") g_language = std::clamp(val, 0, LANG_COUNT - 1);
         else if (k == "gh_tilt_rest") g_ghCfg.tiltRest = std::clamp(val, -1, 1023);
         else if (k == "gh_tilt_dir") g_ghCfg.tiltDirection = std::clamp(val, -1, 1);
         else if (k == "gh_tilt_thr") g_ghCfg.tiltThreshold = std::clamp(val, 5, 500);
@@ -5906,6 +5909,7 @@ int main() {
 
     initGuitarFlubSounds();
     initCrowdCheerSound();
+    g_hdTranslate = trDraw; // interface traduite selon le reglage de langue (lang.h)
     scanUserHighways(); // pistes personnalisees de /data/GH/highways (avant le chargement des reglages)
     loadUserSettings();
     loadSongPlayStats();
@@ -6110,7 +6114,7 @@ int main() {
                 ensureMenuBackdropVideoOpen(false);
             }
 
-            const int subMenuCounts[6] = { 6, 6, 4, 9, 11, 0 };
+            const int subMenuCounts[6] = { 7, 6, 4, 9, 11, 0 };
             int curSubMenuRows = subMenuCounts[g_settingsSubMenu];
             int totalBgDropdownItems = getBackgroundDropdownCount();
 
@@ -6382,6 +6386,14 @@ int main() {
                             saveUserSettings();
                             scanBannerTimer = 140;
                             snprintf(scanBannerText, sizeof(scanBannerText), "RESTORED DEFAULT PALETTE FOR: %s", g_themePresetNames[g_themePresetIdx]);
+                        }
+                    } else if (settingsCursor == 6) { // 7. Langue de l'interface
+                        if ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) || stickX != 0) {
+                            int delta = ((pressed & ORBIS_PAD_BUTTON_LEFT) || stickX < 0) ? LANG_COUNT - 1 : 1;
+                            g_language = (g_language + delta) % LANG_COUNT;
+                            saveUserSettings();
+                            scanBannerTimer = 120;
+                            snprintf(scanBannerText, sizeof(scanBannerText), "LANGUAGE: %s", g_languageNames[g_language]);
                         }
                     }
                 }
@@ -6780,14 +6792,15 @@ int main() {
                     }
 
                     // TAB 0: THEMES & COLOR STUDIO
-                    if (g_settingsSubMenu == 0 && r < 6) {
-                        const char* themeLabels[6] = {
+                    if (g_settingsSubMenu == 0 && r < 7) {
+                        const char* themeLabels[7] = {
                             "1. All-In-One UI Theme Preset",
                             "2. Target App Color Slot (8 UI Slots)",
                             "3. 2D Spectrum - Hue (0 to 359 deg)",
                             "4. 2D Spectrum - Saturation (0% to 100%)",
                             "5. 2D Spectrum - Brightness (4% to 100%)",
-                            "6. Reset Active Slot to Palette Default"
+                            "6. Reset Active Slot to Palette Default",
+                            "7. Language / Langue"
                         };
                         drawTextHD(fb, labelX, textY, themeLabels[r], isSel ? C(255, 255, 255) : C(195, 208, 226), false, 640);
 
@@ -6813,6 +6826,10 @@ int main() {
                             drawTextHDRight(fb, 1334, textY, vBuf, C(253, 224, 71), false, 560);
                         } else if (r == 5) {
                             drawTextHDRight(fb, 1334, textY, "[PRESS X TO RESTORE DEFAULT]", C(52, 211, 153), false, 560);
+                        } else if (r == 6) {
+                            char langBuf[64];
+                            snprintf(langBuf, sizeof(langBuf), "< %s >", g_languageNames[g_language]);
+                            drawTextHDRight(fb, 1334, textY, langBuf, C(250, 204, 21), false, 560);
                         }
                     }
                     // TAB 1: BACKGROUND VIDEOS

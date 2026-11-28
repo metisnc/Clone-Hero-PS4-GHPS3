@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+#include <math.h>
 #include <algorithm>
 
 struct GlyphHD {
@@ -468,6 +469,75 @@ static const GlyphHD g_fontHD_Large[128] = {
 };
 
 
+// ---------------------------------------------------------------------------------------------
+// Lettres accentuees : la police ne contient que l'ASCII ; une lettre accentuee est dessinee
+// comme sa lettre de base + un accent trace a la main (aigu, grave, circonflexe, trema, tilde,
+// rond, cedille). Le texte peut etre en UTF-8 ou en Latin-1 (frequent dans les song.ini).
+// ---------------------------------------------------------------------------------------------
+enum { HD_ACC_NONE = 0, HD_ACC_ACUTE, HD_ACC_GRAVE, HD_ACC_CIRC, HD_ACC_DIAER, HD_ACC_TILDE, HD_ACC_RING, HD_ACC_CEDIL };
+struct HdComp { char base[4]; uint8_t acc; };
+
+// Decode un caractere : UTF-8 valide (2 ou 3 octets), sinon octet Latin-1. 4 octets -> 0xFFFD.
+static inline uint32_t hdDecodeChar(const uint8_t* p, int* step) {
+    uint8_t c = p[0];
+    if (c < 0x80) { *step = 1; return c; }
+    if ((c & 0xE0) == 0xC0 && (p[1] & 0xC0) == 0x80) { *step = 2; return ((uint32_t)(c & 0x1F) << 6) | (p[1] & 0x3F); }
+    if ((c & 0xF0) == 0xE0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80) {
+        *step = 3; return ((uint32_t)(c & 0x0F) << 12) | ((uint32_t)(p[1] & 0x3F) << 6) | (p[2] & 0x3F);
+    }
+    if ((c & 0xF8) == 0xF0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80 && (p[3] & 0xC0) == 0x80) { *step = 4; return 0xFFFD; }
+    *step = 1; return c; // Latin-1
+}
+
+// Renvoie true si le caractere peut etre dessine (lettre(s) de base ASCII + accent eventuel)
+static inline bool hdCompose(uint32_t cp, HdComp& out) {
+    // U+00C0..U+00FF : lettre de base et accent
+    static const char latinBase[] = "AAAAAA?CEEEEIIIIDNOOOOOxOUUUUYPsaaaaaa?ceeeeiiiidnooooo/ouuuuypy";
+    static const uint8_t latinAcc[64] = {
+        2,1,3,5,4,6,0,7, 2,1,3,4, 2,1,3,4, 0,5, 2,1,3,5,4, 0,0, 2,1,3,4, 1,0,0,
+        2,1,3,5,4,6,0,7, 2,1,3,4, 2,1,3,4, 0,5, 2,1,3,5,4, 0,0, 2,1,3,4, 1,0,4 };
+    out.base[0] = out.base[1] = out.base[2] = out.base[3] = 0;
+    out.acc = HD_ACC_NONE;
+    if (cp >= 0xC0 && cp <= 0xFF) {
+        int i = (int)(cp - 0xC0);
+        if (cp == 0xC6) { out.base[0] = 'A'; out.base[1] = 'E'; return true; }
+        if (cp == 0xE6) { out.base[0] = 'a'; out.base[1] = 'e'; return true; }
+        if (cp == 0xDF) { out.base[0] = 's'; out.base[1] = 's'; return true; }
+        out.base[0] = latinBase[i];
+        out.acc = latinAcc[i];
+        return true;
+    }
+    const char* str = nullptr;
+    switch (cp) {
+        case 0x152: str = "OE"; break;   case 0x153: str = "oe"; break;
+        case 0x178: out.base[0] = 'Y'; out.acc = HD_ACC_DIAER; return true;
+        case 0x2018: case 0x2019: case 0x00B4: str = "'"; break;
+        case 0x201C: case 0x201D: case 0x00AB: case 0x00BB: str = "\""; break;
+        case 0x2013: case 0x2014: str = "-"; break;
+        case 0x2026: str = "..."; break;
+        case 0x00A0: str = " "; break;
+        case 0x00A1: str = "!"; break;   case 0x00BF: str = "?"; break;
+        default: return false;
+    }
+    for (int i = 0; str[i] && i < 3; i++) out.base[i] = str[i];
+    return true;
+}
+
+static inline int hdCompWidth(uint32_t cp, bool large, const GlyphHD* table) {
+    HdComp c;
+    if (!hdCompose(cp, c)) return -1;
+    int w = 0;
+    for (int i = 0; c.base[i]; i++) {
+        uint8_t b = (uint8_t)c.base[i];
+        w += table[b].data ? table[b].w : (large ? 18 : 11);
+    }
+    return w;
+}
+
+// Traduction de l'interface (lang.h) : appelee sur chaque texte avant affichage / mesure
+static const char* (*g_hdTranslate)(const char*) = nullptr;
+static inline const char* hdTr(const char* s) { return (g_hdTranslate && s) ? g_hdTranslate(s) : s; }
+
 static inline int getTextWidthHD(const char* str, bool large = false) {
     if (!str) return 0;
     const GlyphHD* table = large ? g_fontHD_Large : g_fontHD_Regular;
@@ -478,15 +548,12 @@ static inline int getTextWidthHD(const char* str, bool large = false) {
             if (table[c].data) total += table[c].w;
             else total += (large ? 18 : 11);
             p++;
-        } else if ((c & 0xE0) == 0xC0 && p[1] != 0) {
-            total += (large ? 14 : 10);
-            p += 2;
-        } else if ((c & 0xF0) == 0xE0 && p[1] != 0 && p[2] != 0) {
-            total += (large ? 16 : 12);
-            p += 3;
         } else {
-            total += (large ? 14 : 10);
-            p++;
+            int step = 1;
+            uint32_t cp = hdDecodeChar(p, &step);
+            int cw = hdCompWidth(cp, large, table);
+            total += (cw >= 0) ? cw : (step == 2 ? (large ? 14 : 10) : (large ? 16 : 12));
+            p += step;
         }
     }
     return total;
@@ -511,6 +578,119 @@ static inline void blendPxHD(uint32_t* fb, int x, int y, uint32_t col, uint8_t a
     *p = 0xff000000 | (r << 16) | (g << 8) | b;
 }
 
+// Dessine un glyphe ASCII (meme rendu que le texte normal). skipDot : pour i/j accentues,
+// on saute le point du haut. Renvoie la largeur ; *topOut / *botOut = 1re / derniere ligne encree.
+static inline int hdDrawGlyph(uint32_t* fb, int x, int y, uint8_t ch, uint32_t col, bool large, bool isShadowPass,
+                              bool skipDot, int* topOut, int* botOut) {
+    const GlyphHD* table = large ? g_fontHD_Large : g_fontHD_Regular;
+    if (ch >= 128 || !table[ch].data) return large ? 18 : 11;
+    const GlyphHD& g = table[ch];
+    const uint8_t* src = g.data;
+    auto rowInk = [&](int r) { for (int c = 0; c < g.w; c++) if (src[r * g.w + c] >= 100) return true; return false; };
+    int start = 0;
+    if (skipDot) { // ligne de depart = apres le premier trou sous le point
+        int r = 0;
+        while (r < g.h && !rowInk(r)) r++;
+        while (r < g.h && rowInk(r)) r++;
+        while (r < g.h && !rowInk(r)) r++;
+        if (r < g.h) start = r;
+    }
+    int top = -1, bot = -1;
+    uint8_t minAlpha = isShadowPass ? 76 : 36;
+    for (int r = start; r < g.h; r++) {
+        if (rowInk(r)) { if (top < 0) top = r; bot = r; }
+        int py = y + r;
+        if ((unsigned)py >= 1080u) continue;
+        for (int c = 0; c < g.w; c++) {
+            uint8_t a = src[r * g.w + c];
+            if (a < minAlpha) continue;
+            if (isShadowPass) blendPxHD(fb, x + c, py, col, (uint8_t)((a * 175u) >> 8));
+            else blendPxHD(fb, x + c, py, col, (uint8_t)((a >= 190) ? 255u : ((uint32_t)(a - 36) * 255u) / 154u));
+        }
+    }
+    if (topOut) *topOut = top < 0 ? g.h / 3 : top;
+    if (botOut) *botOut = bot < 0 ? g.h - 4 : bot;
+    return g.w;
+}
+
+// Trait epais anti-crenele (disques le long du segment)
+static inline void hdStroke(uint32_t* fb, float x0, float y0, float x1, float y1, float rad, uint32_t col, uint8_t alpha) {
+    float dx = x1 - x0, dy = y1 - y0;
+    int steps = (int)(sqrtf(dx * dx + dy * dy) * 2.0f) + 1;
+    int ir = (int)rad + 1;
+    for (int i = 0; i <= steps; i++) {
+        float t = (float)i / (float)steps;
+        float cx = x0 + dx * t, cy = y0 + dy * t;
+        for (int py = (int)cy - ir; py <= (int)cy + ir; py++)
+            for (int px = (int)cx - ir; px <= (int)cx + ir; px++) {
+                float ex = px + 0.5f - cx, ey = py + 0.5f - cy;
+                float d = sqrtf(ex * ex + ey * ey);
+                if (d <= rad) blendPxHD(fb, px, py, col, alpha);
+                else if (d <= rad + 1.0f) blendPxHD(fb, px, py, col, (uint8_t)(alpha * (rad + 1.0f - d)));
+            }
+    }
+}
+
+// Dessine un caractere compose ; renvoie sa largeur, ou -1 s'il n'est pas pris en charge
+static inline int hdDrawComposed(uint32_t* fb, int x, int y, uint32_t cp, uint32_t col, bool large, bool isShadowPass) {
+    HdComp c;
+    if (!hdCompose(cp, c)) return -1;
+    int cx = x, top = 0, bot = 0, w0 = 0;
+    for (int i = 0; c.base[i]; i++) {
+        bool dotless = (i == 0 && c.acc != HD_ACC_NONE && c.acc != HD_ACC_CEDIL && (c.base[0] == 'i' || c.base[0] == 'j'));
+        int t = 0, b = 0;
+        int w = hdDrawGlyph(fb, cx, y, (uint8_t)c.base[i], col, large, isShadowPass, dotless, &t, &b);
+        if (i == 0) { top = t; bot = b; w0 = w; }
+        cx += w;
+    }
+    if (c.acc == HD_ACC_NONE) return cx - x;
+
+    const uint8_t alpha = isShadowPass ? 170 : 255;
+    const float rad = large ? 1.6f : 1.1f;            // demi-epaisseur du trait
+    const float aw = large ? 5.0f : 3.2f;             // demi-largeur de l'accent
+    const float ah = large ? 6.0f : 4.0f;             // hauteur de l'accent
+    const float gap = large ? 3.0f : 2.0f;
+    const float mx = x + w0 * 0.5f;
+    const float aBot = y + top - gap;                 // bas de la zone d'accent
+    const float aTop = aBot - ah;
+    switch (c.acc) {
+        case HD_ACC_ACUTE: hdStroke(fb, mx - aw * 0.6f, aBot, mx + aw * 0.6f, aTop, rad, col, alpha); break;
+        case HD_ACC_GRAVE: hdStroke(fb, mx - aw * 0.6f, aTop, mx + aw * 0.6f, aBot, rad, col, alpha); break;
+        case HD_ACC_CIRC:
+            hdStroke(fb, mx - aw, aBot, mx, aTop, rad, col, alpha);
+            hdStroke(fb, mx, aTop, mx + aw, aBot, rad, col, alpha);
+            break;
+        case HD_ACC_DIAER: {
+            float r = large ? 2.4f : 1.7f, yy = aBot - ah * 0.45f;
+            hdStroke(fb, mx - aw * 0.8f, yy, mx - aw * 0.8f, yy, r, col, alpha);
+            hdStroke(fb, mx + aw * 0.8f, yy, mx + aw * 0.8f, yy, r, col, alpha);
+            break;
+        }
+        case HD_ACC_TILDE:
+            hdStroke(fb, mx - aw, aBot - ah * 0.2f, mx - aw * 0.35f, aTop + ah * 0.2f, rad, col, alpha);
+            hdStroke(fb, mx - aw * 0.35f, aTop + ah * 0.2f, mx + aw * 0.35f, aBot - ah * 0.2f, rad, col, alpha);
+            hdStroke(fb, mx + aw * 0.35f, aBot - ah * 0.2f, mx + aw, aTop + ah * 0.2f, rad, col, alpha);
+            break;
+        case HD_ACC_RING: {
+            float r = ah * 0.5f, cy2 = aBot - r;
+            for (int k = 0; k < 16; k++) {
+                float a0 = k * 6.2831853f / 16.0f, a1 = (k + 1) * 6.2831853f / 16.0f;
+                hdStroke(fb, mx + r * cosf(a0), cy2 + r * sinf(a0), mx + r * cosf(a1), cy2 + r * sinf(a1), rad * 0.8f, col, alpha);
+            }
+            break;
+        }
+        case HD_ACC_CEDIL: {
+            float by = y + bot + 1.0f, h = large ? 6.0f : 4.0f;
+            hdStroke(fb, mx, by, mx, by + h * 0.5f, rad, col, alpha);
+            hdStroke(fb, mx, by + h * 0.5f, mx + aw * 0.5f, by + h * 0.75f, rad, col, alpha);
+            hdStroke(fb, mx + aw * 0.5f, by + h * 0.75f, mx - aw * 0.4f, by + h, rad, col, alpha);
+            break;
+        }
+        default: break;
+    }
+    return cx - x;
+}
+
 // Draw crisp anti-aliased TrueType text
 static inline void drawTextHDRaw(uint32_t* fb, int x, int y, const char* str, uint32_t col, bool large = false, int maxPxWidth = 99999, bool isShadowPass = false) {
     if (!str) return;
@@ -530,12 +710,10 @@ static inline void drawTextHDRaw(uint32_t* fb, int x, int y, const char* str, ui
             int cw = (large ? 18 : 11);
             if (c < 128) {
                 if (table[c].data) cw = table[c].w;
-            } else if ((c & 0xE0) == 0xC0 && str[i + 1]) {
-                charBytes = 2;
-                cw = (large ? 14 : 10);
-            } else if ((c & 0xF0) == 0xE0 && str[i + 1] && str[i + 2]) {
-                charBytes = 3;
-                cw = (large ? 16 : 12);
+            } else {
+                uint32_t cp = hdDecodeChar((const uint8_t*)str + i, &charBytes);
+                int cc = hdCompWidth(cp, large, table);
+                cw = (cc >= 0) ? cc : (large ? 16 : 12);
             }
             if (curW + cw + dotW > maxPxWidth) break;
             for (int b = 0; b < charBytes; b++) buf[i + b] = str[i + b];
@@ -551,10 +729,16 @@ static inline void drawTextHDRaw(uint32_t* fb, int x, int y, const char* str, ui
     for (const uint8_t* p = (const uint8_t*)renderStr; *p; ) {
         uint8_t c = *p;
         if (c >= 128) {
-            int adv = (large ? 16 : 12);
             int step = 1;
-            if ((c & 0xE0) == 0xC0 && p[1]) { adv = (large ? 14 : 10); step = 2; }
-            else if ((c & 0xF0) == 0xE0 && p[1] && p[2]) { adv = (large ? 16 : 12); step = 3; }
+            uint32_t cp = hdDecodeChar(p, &step);
+            int composedW = hdDrawComposed(fb, curX, y, cp, col, large, isShadowPass);
+            if (composedW >= 0) {
+                curX += composedW;
+                p += step;
+                if (curX >= 1920) break;
+                continue;
+            }
+            int adv = (step == 2) ? (large ? 14 : 10) : (large ? 16 : 12);
 
             // Draw crisp centered separator dot for UTF-8 bullet/middle-dot
             int dotCx = curX + adv / 2;
@@ -791,6 +975,7 @@ static inline bool hdTryGuitarHint(uint32_t* fb, int x, int y, const char* str, 
 }
 
 static inline void drawTextHD(uint32_t* fb, int x, int y, const char* str, uint32_t col, bool large = false, int maxPxWidth = 99999) {
+    str = hdTr(str);
     if (!str) return;
     if (hdTryGuitarHint(fb, x, y, str, col, large, nullptr)) return;
     drawTextHDPlain(fb, x, y, str, col, large, maxPxWidth);
@@ -803,6 +988,7 @@ static inline int getTextWidthHDHint(const char* str, bool large) {
 }
 
 static inline void drawTextHDCentered(uint32_t* fb, int cx, int y, const char* str, uint32_t col, bool large = false, int maxPxWidth = 99999) {
+    str = hdTr(str);
     if (!str) return;
     int totalW = getTextWidthHDHint(str, large);
     if (totalW > maxPxWidth) totalW = maxPxWidth;
@@ -810,6 +996,7 @@ static inline void drawTextHDCentered(uint32_t* fb, int cx, int y, const char* s
 }
 
 static inline void drawTextHDRight(uint32_t* fb, int rightX, int y, const char* str, uint32_t col, bool large = false, int maxPxWidth = 99999) {
+    str = hdTr(str);
     if (!str) return;
     int totalW = getTextWidthHDHint(str, large);
     if (totalW > maxPxWidth) totalW = maxPxWidth;
