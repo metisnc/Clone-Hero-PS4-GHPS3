@@ -943,4 +943,63 @@ static void drawStudioSearchKeyboard(uint32_t* fb, const std::string& input, con
     uiHintBar(fb, x + 36, y + h - 64, hints, 5);
 }
 
+// ---------------------------------------------------------------- Onglet Guide des reglages
+// 4 cartes ; chaque ligne commence par la touche concernee (frette a la guitare) ou par une puce
+struct UiGuideLine { char key; const char* guitar; const char* pad; };
+
+static void uiGuideCardStudio(uint32_t* fb, int x, int y, int w, int h, const char* title,
+                              const UiGuideLine* lines, int n) {
+    uiRoundRect(fb, x, y, w, h, 20, UI_SURF);
+    uiRoundRect(fb, x + 28, y + 30, 5, 30, 2, uiAccent());
+    uiText(fb, x + 46, y + 28, title, UI_TEXT, UIF_BODY_B, UI_ALIGN_LEFT, w - 80);
+    int ly = y + 92;
+    for (int i = 0; i < n; i++, ly += 52) {
+        const bool guitarText = (g_hdGuitarHints || !lines[i].pad);
+        const char* txt = guitarText ? lines[i].guitar : lines[i].pad;
+        const char key = guitarText ? lines[i].key : 0;
+        int tx = x + 32;
+        if (key) tx += uiDrawKey(fb, tx, ly + uiLineHeight(UIF_SMALL) / 2, key) + 14;
+        else { uiDot(fb, tx + 8, ly + uiLineHeight(UIF_SMALL) / 2, 4, UI_TEXT3); tx += 30; }
+        uiText(fb, tx, ly, txt, UI_TEXT2, UIF_SMALL, UI_ALIGN_LEFT, x + w - 32 - tx);
+    }
+}
+
+static void drawStudioGuide(uint32_t* fb) {
+    const int x0 = 80, y0 = 140, gap = 24, w = (W - 160 - gap) / 2, h = 400;
+
+    static const UiGuideLine play[] = {
+        { 'X', "Choose and confirm in the menus", nullptr },
+        { 'U', "Move through the lists (hold to scroll faster)", nullptr },
+        { 'O', "Go back", nullptr },
+        { 'L', "Change tab or page", nullptr },
+        { 'P', "Pause the song", nullptr },
+        { 'S', "Star Power: press Select or tilt the guitar up", "Star Power: press R2 or the touchpad" },
+    };
+    static const UiGuideLine songs[] = {
+        { 0, "Download songs in one click from the Enchor.us and Rhythmverse stores", nullptr },
+        { 0, "Or copy song folders to /data/GH/ (FTP) or /mnt/usb0/GH/ (USB key)", nullptr },
+        { 0, "A folder holds notes.chart or notes.mid, song.ini and the audio files", nullptr },
+        { 0, ".sng files placed in /data/GH/ are unpacked automatically", nullptr },
+        { 0, "Song list: sort the songs, and delete them from the song menu", nullptr },
+    };
+    static const UiGuideLine calib[] = {
+        { 0, "Audio tab: run the guided calibration once for your TV and sound system", nullptr },
+        { 0, "Step 1 sets the audio delay, step 2 the video delay", nullptr },
+        { 0, "The video delay can also be adjusted live from the pause menu", nullptr },
+        { 0, "Timing tolerance: Large feels like Guitar Hero", nullptr },
+        { 0, "Tilt calibration (Audio tab): follow the steps on screen", nullptr },
+    };
+    static const UiGuideLine videos[] = {
+        { 0, "Animated backgrounds: download a wallpaper, then apply it in one click", nullptr },
+        { 0, "Put an .mp4 file in a song's folder to play it during that song", nullptr },
+        { 0, "Videos tab: choose the background source and open the video viewer", nullptr },
+        { 0, "Recommended format: 1080p H.264 MP4 without sound", nullptr },
+        { 0, "Highways tab: add your own highway images to /data/GH/highways/", nullptr },
+    };
+    uiGuideCardStudio(fb, x0, y0, w, h, "Playing with the guitar", play, 6);
+    uiGuideCardStudio(fb, x0 + w + gap, y0, w, h, "Adding songs", songs, 5);
+    uiGuideCardStudio(fb, x0, y0 + h + gap, w, h, "Calibration", calib, 5);
+    uiGuideCardStudio(fb, x0 + w + gap, y0 + h + gap, w, h, "Backgrounds and videos", videos, 5);
+}
+
 #endif // UI_STUDIO_H

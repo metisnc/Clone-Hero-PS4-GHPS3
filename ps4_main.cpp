@@ -6584,45 +6584,7 @@ int main() {
             // Aligned with active theme (g_themeBgPrimary, g_themeBgSecondary, g_themeTrimPrimary, g_themeTrimSecondary)
             // ----------------------------------------------------------------
             if (g_settingsSubMenu == 5) {
-#define drawLiquidGlassModal(fb_, x_, y_, w_, h_, ...) uiGuideCard(fb_, x_, y_, w_, h_)
-#define drawLiquidGlassBox(fb_, x_, y_, w_, h_, ...) uiGuideBox(fb_, x_, y_, w_, h_)
-#define drawTextHD(fb_, x_, y_, s_, col_, large_, ...) uiGuideText(fb_, x_, y_, s_, large_)
-                uint32_t guideGlassBase = lerpCol(g_themeBgSecondary, C(10, 18, 34), 115);
-                uint32_t guideCardFill  = lerpCol(g_themeBgPrimary, C(14, 24, 46), 130);
-
-                // Card 1: Song Library, Online Stores & Folder Structure (y = 128..372)
-                drawLiquidGlassModal(fb, 80, 128, 1760, 244, g_themeTrimPrimary, g_themeTrimSecondary, guideGlassBase);
-                drawLiquidGlassBox(fb, 102, 144, 10, 34, 5, g_themeTrimPrimary, C(255, 255, 255), 245, 1);
-                drawTextHD(fb, 124, 145, "1. SONG LIBRARY, ONLINE STORES & PS4 STORAGE PATHS", g_themeTrimPrimary, true, 1680);
-                drawTextHD(fb, 112, 184, "• Online Stores: Download charts directly in-app via Enchor.us & Rhythmverse Stores (saved to /data/GH/).", g_themeFontPrimary, false, 1700);
-                drawTextHD(fb, 112, 215, "• Manual USB / FTP Paths: /data/GH/<Artist - Song>/  or  /mnt/usb0/GH/<Artist - Song>/ (FAT32 / exFAT).", g_themeFontSecondary, false, 1700);
-                drawTextHD(fb, 112, 246, "• Supported Files: notes.chart / notes.mid, song.ini, and .opus / .ogg / .mp3 / .flac / .wav audio stems.", g_themeFontSecondary, false, 1700);
-                drawTextHD(fb, 112, 277, "• .SNG Packages: Place .sng files into /data/GH/ — they unpack automatically on launch or when pressing [TRIANGLE].", C(52, 211, 153), false, 1700);
-                drawTextHD(fb, 112, 308, "• Setlist Sorting: Press [R2] in Song Browser to cycle A-Z, Recently Downloaded, Last Played, and Most Played.", C(253, 224, 71), false, 1700);
-
-                // Card 2: 1080p60 Background Video Wallpapers & Custom Song Videos (y = 384..648)
-                drawLiquidGlassModal(fb, 80, 384, 1760, 262, g_themeTrimSecondary, g_themeTrimPrimary, guideGlassBase);
-                drawLiquidGlassBox(fb, 102, 400, 10, 34, 5, g_themeTrimSecondary, C(255, 255, 255), 245, 1);
-                drawTextHD(fb, 124, 401, "2. 1080P60 LIVE WALLPAPER STORE & CUSTOM SONG VIDEOS", g_themeTrimSecondary, true, 1680);
-                drawTextHD(fb, 112, 440, "• MyLiveWallpapers Store: Browse categories with Left Stick/D-Pad, press [X] to download 1080p60 MP4s.", g_themeFontPrimary, false, 1700);
-                drawTextHD(fb, 112, 471, "• Custom Song Videos: Drop any 1080p H.264 .mp4 inside a song's folder to play automatically during that song.", g_themeFontSecondary, false, 1700);
-                drawTextHD(fb, 112, 502, "• PC FFmpeg Command for Custom 1080p60 PS4 Hardware-Ready MP4s:", C(253, 224, 71), false, 1700);
-                drawLiquidGlassBox(fb, 112, 534, 1696, 46, 12, guideCardFill, g_themeTrimSecondary, 225, 1);
-                drawTextHD(fb, 130, 545, "ffmpeg -i input.mp4 -c:v libx264 -profile:v main -level 4.1 -pix_fmt yuv420p -movflags +faststart -an bg.mp4", C(167, 243, 208), false, 1660);
-                drawTextHD(fb, 112, 592, "• Video Viewer & Cleanup: In Tab 2 (Videos), press [SQUARE] to preview all MP4s fullscreen or delete files.", C(52, 211, 153), false, 1700);
-
-                // Card 3: Controls, Gameplay Mechanics & Theme Customization (y = 660..904)
-                drawLiquidGlassModal(fb, 80, 660, 1760, 242, g_themeTrimPrimary, g_themeTrimSecondary, guideGlassBase);
-                drawLiquidGlassBox(fb, 102, 676, 10, 34, 5, g_themeTrimPrimary, C(255, 255, 255), 245, 1);
-                drawTextHD(fb, 124, 677, "3. GAMEPLAY CONTROLS, WHAMMY, STAR POWER & VIEW MODES", g_themeTrimPrimary, true, 1680);
-                drawTextHD(fb, 112, 716, "• Song Browser: [X] Play   [OPTIONS] Song Menu / Switch Grid vs Wheel   [SQUARE] Multi-Select   [R2] Sort Mode", g_themeFontPrimary, false, 1700);
-                drawTextHD(fb, 112, 747, "• In-Game Controls: [R2 / Touchpad] Activate Star Power (50%+)   [Analog Stick] Whammy Bar on Held Sustains", g_themeFontSecondary, false, 1700);
-                drawTextHD(fb, 112, 778, "• Browser Layout Toggle: Switch between App-Tile Grid and Classic Wheel in Tab 5 (Controls) or via [OPTIONS].", g_themeFontSecondary, false, 1700);
-                drawTextHD(fb, 112, 809, "• Custom Remapping: In Tab 5 (Controls), select any Fret Lane and press [X] or [LEFT/RIGHT] to bind buttons.", C(253, 224, 71), false, 1700);
-                drawTextHD(fb, 112, 840, "• Theme Studio: In Tab 1 (Themes), customize all 8 UI color slots or choose from 12 macOS Liquid Glass presets!", C(52, 211, 153), false, 1700);
-#undef drawLiquidGlassModal
-#undef drawLiquidGlassBox
-#undef drawTextHD
+                drawStudioGuide(fb); // Interface Studio (ui_studio.h)
             } else {
                 curSubMenuRows = subMenuCounts[g_settingsSubMenu];
                 if (curSubMenuRows > 0) {
