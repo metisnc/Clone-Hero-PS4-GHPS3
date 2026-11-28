@@ -51,6 +51,7 @@ extern "C" int sceSystemServiceLoadExec(const char* path, char* const argv[]);
 #include "mylivewallpapers_store.h"
 #include "gh_guitar.h"
 #include "lang.h"
+#include "ui_text.h"
 
 // CRITICAL FOR 1080P MP4 & MULTI-STEM OPUS DECODING ON PS4 ORBIS OS:
 // Unlock unlimited dynamic libc.prx heap growth (default PS4 libc heap is capped at 64MB!)

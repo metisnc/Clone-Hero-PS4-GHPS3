@@ -20,7 +20,7 @@ jobs:
       - name: Install host packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang lld llvm python3 curl unzip
+          sudo apt-get install -y build-essential clang lld llvm python3 curl unzip python3-pil fonts-dejavu-core
           clang --version
           # OpenOrbis PkgTool.Core (.NET Core 3.1) needs OpenSSL 1.1, which Ubuntu 24.04 no longer ships
           POOL="http://security.ubuntu.com/ubuntu/pool/main/o/openssl/"
@@ -28,6 +28,12 @@ jobs:
           echo "Installing $DEB"
           curl -fsSL "$POOL$DEB" -o /tmp/libssl1.1.deb
           sudo dpkg -i /tmp/libssl1.1.deb
+
+      - name: Generate UI fonts (font_ui.h)
+        run: |
+          python3 tools/gen_fonts.py > font_ui.h
+          ls -la font_ui.h
+          grep -E "^// UIF_" font_ui.h
 
       - name: Test translator (lang.h)
         run: |
