@@ -21,7 +21,7 @@ int main() {
     expect("SETTINGS & CALIBRATION", "RÉGLAGES & CALIBRAGE");
     expect("< ON >", "< ACTIVÉ >");
     expect("< STRUM REQUIRED >", "< GRATTAGE OBLIGATOIRE >");
-    expect("SONG 12 / 680   •   SORT: A-Z ALPHABETICAL", "MORCEAU 12 / 680   •   TRI : A-Z ALPHABETICAL");
+    expect("SONG 12 / 680   •   SORT: A-Z ALPHABETICAL", "MORCEAU 12 / 680   •   TRI : ORDRE ALPHABÉTIQUE A-Z");
     expect("STRUMS DETECTED: 7", "COUPS DÉTECTÉS : 7");
     expect("AUDIO  +121 ms        VIDEO  -13 ms", "AUDIO  +121 ms        VIDÉO  -13 ms");
     expect("STREAK: 54  |  ACC: 96%", "SÉRIE : 54  |  PRÉC. : 96 %");

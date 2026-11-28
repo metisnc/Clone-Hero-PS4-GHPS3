@@ -134,7 +134,14 @@ static const char* trApply(const char* frFmt, const std::vector<std::string>& ca
     size_t ci = 0;
     for (const char* f = frFmt; *f; ) {
         int sl = trSpecLen(f);
-        if (sl) { if (ci < caps.size()) out += caps[ci++]; f += sl; }
+        if (sl) {
+            if (ci < caps.size()) { // valeur inseree : traduite si c'est un texte connu (ex. nom du tri)
+                const char* t = trExact(caps[ci].c_str());
+                out += t ? t : caps[ci].c_str();
+                ci++;
+            }
+            f += sl;
+        }
         else if (f[0] == '%' && f[1] == '%') { out += '%'; f += 2; }
         else out += *f++;
     }
