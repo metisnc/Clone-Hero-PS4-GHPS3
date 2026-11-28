@@ -37,24 +37,28 @@ struct libusb_endpoint_descriptor {
     int      extra_length;
 };
 
-// sceUsbd (API type libusb). Declarees ici avec leurs vraies signatures :
-// orbis/Usbd.h declare certaines d'entre elles en `void f()`.
-int32_t sceUsbdInit(void);
-int32_t sceUsbdGetDeviceList(libusb_device ***list);
-int32_t sceUsbdFreeDeviceList(libusb_device **list);
-int32_t sceUsbdGetDeviceDescriptor(libusb_device *dev, struct libusb_device_descriptor *desc);
-int32_t sceUsbdOpen(libusb_device *dev, libusb_device_handle **h);
-void    sceUsbdClose(libusb_device_handle *h);
-int32_t sceUsbdGetActiveConfigDescriptor(libusb_device *dev, struct libusb_config_descriptor **cfg);
-int32_t sceUsbdFreeConfigDescriptor(struct libusb_config_descriptor *cfg);
-int32_t sceUsbdKernelDriverActive(libusb_device_handle *h, int32_t iface);
-int32_t sceUsbdDetachKernelDriver(libusb_device_handle *h, int32_t iface);
-int32_t sceUsbdClaimInterface(libusb_device_handle *h, int32_t iface);
-int32_t sceUsbdInterruptTransfer(libusb_device_handle *h, unsigned char ep, unsigned char *data,
-                                 int32_t len, int32_t *transferred, uint32_t timeout);
-int32_t sceUsbdControlTransfer(libusb_device_handle *h, uint8_t reqType, uint8_t req, uint16_t value,
-                               uint16_t index, unsigned char *data, uint16_t len, uint32_t timeout);
-int32_t sceUsbdCheckConnected(libusb_device_handle *h);
+// libSceUsbd.sprx n'est pas chargee d'office pour une application : un appel direct
+// plante en PRX_NOT_RESOLVED_FUNCTION. On la charge a la main et on resout chaque
+// fonction avec sceKernelDlsym (signatures type libusb).
+int sceSysmoduleLoadModule(uint16_t id);
+#define SYSMODULE_USBD 0x00B7
+
+static int32_t (*sceUsbdInit)(void);
+static int32_t (*sceUsbdGetDeviceList)(libusb_device ***list);
+static int32_t (*sceUsbdFreeDeviceList)(libusb_device **list);
+static int32_t (*sceUsbdGetDeviceDescriptor)(libusb_device *dev, struct libusb_device_descriptor *desc);
+static int32_t (*sceUsbdOpen)(libusb_device *dev, libusb_device_handle **h);
+static void    (*sceUsbdClose)(libusb_device_handle *h);
+static int32_t (*sceUsbdGetActiveConfigDescriptor)(libusb_device *dev, struct libusb_config_descriptor **cfg);
+static int32_t (*sceUsbdFreeConfigDescriptor)(struct libusb_config_descriptor *cfg);
+static int32_t (*sceUsbdKernelDriverActive)(libusb_device_handle *h, int32_t iface);
+static int32_t (*sceUsbdDetachKernelDriver)(libusb_device_handle *h, int32_t iface);
+static int32_t (*sceUsbdClaimInterface)(libusb_device_handle *h, int32_t iface);
+static int32_t (*sceUsbdInterruptTransfer)(libusb_device_handle *h, unsigned char ep, unsigned char *data,
+                                           int32_t len, int32_t *transferred, uint32_t timeout);
+static int32_t (*sceUsbdControlTransfer)(libusb_device_handle *h, uint8_t reqType, uint8_t req, uint16_t value,
+                                         uint16_t index, unsigned char *data, uint16_t len, uint32_t timeout);
+static int32_t (*sceUsbdCheckConnected)(libusb_device_handle *h);
 
 #define W 1920
 #define H 1080
@@ -156,8 +160,55 @@ static libusb_device_handle *open_dongle(int *ifaceOut, unsigned char *epOut, in
     return h;
 }
 
+// Charge libSceUsbd et resout ses fonctions. Renvoie 1 si tout est disponible.
+static int usbd_load(void) {
+    int r = sceSysmoduleLoadModule(SYSMODULE_USBD);
+    status("sceSysmoduleLoadModule(USBD) : 0x%08x", r);
+
+    static const char *paths[] = {
+        "libSceUsbd.sprx",
+        "/system/common/lib/libSceUsbd.sprx",
+        "/system/priv/lib/libSceUsbd.sprx",
+    };
+    int handle = -1;
+    for (unsigned i = 0; i < sizeof paths / sizeof paths[0] && handle < 0; i++) {
+        int res = 0;
+        handle = sceKernelLoadStartModule(paths[i], 0, NULL, 0, NULL, &res);
+        status("LoadStartModule(%s) : 0x%08x", paths[i], handle);
+    }
+    if (handle < 0) return 0;
+
+    int ok = 1;
+#define RESOLVE(fn)                                                         \
+    do {                                                                    \
+        int e = sceKernelDlsym(handle, #fn, (void **)&fn);                  \
+        if (e != 0 || !fn) { status("Fonction absente : %s (0x%08x)", #fn, e); ok = 0; } \
+    } while (0)
+    RESOLVE(sceUsbdInit);
+    RESOLVE(sceUsbdGetDeviceList);
+    RESOLVE(sceUsbdFreeDeviceList);
+    RESOLVE(sceUsbdGetDeviceDescriptor);
+    RESOLVE(sceUsbdOpen);
+    RESOLVE(sceUsbdClose);
+    RESOLVE(sceUsbdGetActiveConfigDescriptor);
+    RESOLVE(sceUsbdFreeConfigDescriptor);
+    RESOLVE(sceUsbdKernelDriverActive);
+    RESOLVE(sceUsbdDetachKernelDriver);
+    RESOLVE(sceUsbdClaimInterface);
+    RESOLVE(sceUsbdInterruptTransfer);
+    RESOLVE(sceUsbdControlTransfer);
+    RESOLVE(sceUsbdCheckConnected);
+#undef RESOLVE
+    if (ok) status("libSceUsbd chargee, toutes les fonctions resolues");
+    return ok;
+}
+
 static void *usb_thread(void *arg) {
     (void)arg;
+    if (!usbd_load()) {
+        status("echec : impossible d'utiliser libSceUsbd - test arrete");
+        return NULL;
+    }
     int r = sceUsbdInit();
     status("sceUsbdInit: 0x%08x", r);
 

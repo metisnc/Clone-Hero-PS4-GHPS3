@@ -23,7 +23,7 @@ clang --target=x86_64-pc-freebsd12-elf -std=c11 -fPIC -O2 -Wall -Wno-unused-func
 echo "=== Edition des liens ==="
 ld.lld -m elf_x86_64 -pie --script "$TC/link.x" --eh-frame-hdr \
     -o "$OUT/tester.elf" -L"$TC/lib" "$TC/lib/crt1.o" "$OUT/main.o" \
-    -lc -lkernel -lSceVideoOut -lSceUserService -lSceSystemService -lSceUsbd
+    -lc -lkernel -lSceVideoOut -lSceUserService -lSceSystemService -lSceSysmodule
 
 "$TC/bin/linux/create-fself" -in="$OUT/tester.elf" -out="$OUT/tester.oelf" \
     --eboot "$PKG_ROOT/eboot.bin" --paid 0x3800000000000011
