@@ -5320,13 +5320,27 @@ static void* audioThread(void*) {
             }
         }
 
+        // Coups de mediator comptes par le dongle depuis la derniere boucle (aucun n'est perdu,
+        // meme s'il dure moins que l'intervalle de lecture). Consomme a chaque boucle pour ne
+        // jamais rejouer des coups anciens en entrant dans un morceau.
+        static uint32_t s_ghLastStrum = 0;
+        uint32_t ghStrumNow = g_ghStrumCount.load();
+        int ghNewStrums = (int)(ghStrumNow - s_ghLastStrum);
+        s_ghLastStrum = ghStrumNow;
+
         if (state == STATE_PLAYING) {
-            bool strummed = (pressed & (ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN)) != 0;
+            bool padStrum = (pressed & (ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN)) != 0;
+            int strumEvents = padStrum ? 1 : 0;
+            if (gh.connected) strumEvents = std::max(strumEvents, std::min(ghNewStrums, 3));
+            bool strummed = strumEvents > 0;
             bool tapTriggered = g_tapMode.load() && (justPressedFrets != 0);
             if (strummed || tapTriggered) {
-                uint32_t h = g_head.load();
-                g_ring[h % 256] = {songTime(), held, justPressedFrets, !strummed && tapTriggered};
-                g_head.store(h + 1);
+                double t = songTime();
+                for (int e = 0; e < std::max(1, strumEvents); e++) {
+                    uint32_t h = g_head.load();
+                    g_ring[h % 256] = {t, held, e == 0 ? justPressedFrets : 0, !strummed && tapTriggered};
+                    g_head.store(h + 1);
+                }
             }
         }
     }

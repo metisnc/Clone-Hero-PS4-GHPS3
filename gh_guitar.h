@@ -183,6 +183,7 @@ static std::atomic<int>      g_ghFrets{0}, g_ghButtons{0}, g_ghHat{GH_HAT_NONE},
 static std::atomic<float>    g_ghWhammy{0.0f};
 static std::atomic<int>      g_ghTiltRest{-1};
 static std::atomic<uint32_t> g_ghReports{0};
+static std::atomic<uint32_t> g_ghStrumCount{0}; // +1 a chaque coup de mediator (haut ou bas)
 
 static inline bool ghBit(const uint8_t* r, int len, GhBit b) {
     return b.byte < len && (r[b.byte] & b.mask) == b.mask;
@@ -208,7 +209,14 @@ static void ghDecode(const uint8_t* r, int len) {
     if (ghBit(r, len, c.ps))     btn |= GH_BTN_PS;
     g_ghFrets.store(frets);
     g_ghButtons.store(btn);
-    g_ghHat.store(c.hatByte < len ? ghDecodeHat(r[c.hatByte]) : GH_HAT_NONE);
+    int hat = c.hatByte < len ? ghDecodeHat(r[c.hatByte]) : GH_HAT_NONE;
+    // Compteur de coups de mediator : le jeu lit l'etat toutes les ~10,7 ms alors que le dongle
+    // envoie un rapport toutes les ~8 ms ; un strum tres bref peut tomber entre deux lectures.
+    // On compte donc chaque nouvelle pression haut/bas ici, au rythme du dongle.
+    static int s_prevHat = GH_HAT_NONE;
+    if ((hat == GH_HAT_UP || hat == GH_HAT_DOWN) && hat != s_prevHat) g_ghStrumCount.fetch_add(1);
+    s_prevHat = hat;
+    g_ghHat.store(hat);
     if (c.whammyByte < len) {
         int w = (int)r[c.whammyByte] - 0x80;
         g_ghWhammy.store(w <= 6 ? 0.0f : (float)w / 127.0f);
