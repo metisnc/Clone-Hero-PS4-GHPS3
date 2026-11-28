@@ -75,3 +75,15 @@ jobs:
           name: clone-hero-ps4-${{ github.sha }}
           path: hero_v*.pkg
           if-no-files-found: error
+
+      - name: Build GH Dongle Tester
+        run: |
+          chmod +x tools/dongle_tester/build.sh
+          tools/dongle_tester/build.sh
+
+      - name: Upload GH Dongle Tester
+        uses: actions/upload-artifact@v4
+        with:
+          name: gh-dongle-tester-${{ github.sha }}
+          path: tools/dongle_tester/build/gh_dongle_tester.pkg
+          if-no-files-found: error

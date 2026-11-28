@@ -32,3 +32,6 @@ Thumbs.db
 
 # Local CI downloads
 dist/
+
+# Dongle tester build output
+tools/dongle_tester/build/
