@@ -199,9 +199,8 @@ static void uiSongStats(uint32_t* fb, int x, int y, int w, const SongEntry& s) {
 static void drawStudioMainMenu(uint32_t* fb, const std::vector<SongEntry>& catalog, int selectedSong, int cursor) {
     uiPageBackground(fb);
 
-    // En-tete : nom de l'application + etat de la guitare
+    // En-tete : nom de l'application seul + etat de la guitare
     uiText(fb, UI_MARGIN, 84, "Clone Hero", UI_TEXT, UIF_TITLE);
-    uiText(fb, UI_MARGIN + 4, 84 + uiLineHeight(UIF_TITLE), "PS4 GUITAR EDITION", uiAccent(), UIF_SMALL_B);
     uiGuitarStatus(fb, W - UI_MARGIN, 100);
 
     // Menu : titre + description, seule l'entree selectionnee est surlignee
