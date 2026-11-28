@@ -19,6 +19,30 @@ Le premier commit de ce dépôt est l'import de ce code sans modification.
   La v1.63 ne lit que `scePadOpen(user, 0, 0)` → aucune entrée guitare.
 - Il faut donc lire le dongle directement (`sceUsbd`) et décoder le rapport HID.
 
+## Lecture du dongle : validée (GH Dongle Tester, `tools/dongle_tester/`)
+
+- `libSceUsbd` n'est pas chargée d'office pour une appli : appeler ses fonctions directement plante
+  (`PRX_NOT_RESOLVED_FUNCTION`). Il faut `sceSysmoduleLoadModule(0x00B7)`, puis
+  `sceKernelLoadStartModule("libSceUsbd.sprx")` et `sceKernelDlsym` pour chaque fonction.
+- Interface 0 (HID), endpoint IN `0x81` en interrupt, rapports de 27 octets, environ 125 Hz.
+- Le pilote système est actif sur l'interface : `DetachKernelDriver` puis `ClaimInterface` réussissent.
+
+### Rapport HID de la guitare Warriors of Rock PS3 (relevé sur la vraie guitare)
+
+| Octet | Valeur | Commande |
+|---|---|---|
+| 0 | `0x02` | Frette **verte** |
+| 0 | `0x04` | Frette **rouge** |
+| 0 | `0x01` | Frette **jaune** |
+| 0 | `0x08` | Frette **bleue** |
+| 0 | `0x10` | Frette **orange** |
+| 1 | `0x01` | Select / Star Power |
+| 1 | `0x02` | Start |
+| 1 | `0x10` | Bouton PS |
+| 2 | `0x00` / `0x04` | Strum haut / strum bas (hat, `0x0f` = repos ; `0x02` / `0x06` = droite / gauche) |
+| 5 | `0x80` → `0xff` | Whammy (repos → enfoncé à fond) |
+| 19–20 | 10 bits LE, environ 400–540 | Accéléromètre = tilt (calibrage à faire dans le jeu) |
+
 ## Note d'installation
 
 Installé via un store homebrew, le jeu fait planter l'interface système (CE-36329-3 :
