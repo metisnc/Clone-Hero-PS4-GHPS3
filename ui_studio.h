@@ -733,7 +733,7 @@ static void uiToast(uint32_t* fb, const char* text, int y = 900) {
 // La piste, les notes et les rails (jauge de rock, Star Power, serie / multiplicateur) ne changent
 // pas : seuls le cadre du score et les messages poses a cote de la piste passent en style Studio.
 static void drawStudioGameScore(uint32_t* fb, const Game& g) {
-    const int x = 1396, y = 786, w = 424, h = 124;
+    const int x = 1468, y = 790, w = 424, h = 124;
     uiRoundRect(fb, x, y, w, h, 18, UI_BG0, 215);
     char score[32];
     formatCommaScoreBuf(g.score, score, sizeof(score));
@@ -771,7 +771,7 @@ static void drawStudioSongOutro(uint32_t* fb, const Game& g) {
 // Invite "passer l'intro" (R1, orange a la guitare)
 static void drawStudioSkipIntro(uint32_t* fb) {
     const char* label = "Skip intro";
-    int tw = uiTextWidth(label, UIF_BODY) + 110;
+    int tw = uiTextWidth(label, UIF_BODY) + (g_hdGuitarHints ? 84 : 100);
     int x = W / 2 - tw / 2, y = 210;
     uiRoundRect(fb, x, y, tw, 56, 28, UI_BG0, 215);
     int kx = x + 22;

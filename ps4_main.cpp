@@ -9909,14 +9909,15 @@ int main() {
             }
         }
         if (state != STATE_PAUSED) {
-            drawLiquidGlassBox(fb, 1468, 1012, 424, 48, 12, C(8, 14, 26), g_themeTrimPrimary, 210, 2);
-            fillEllipseAA(fb, 1490.0f, 1036.0f, 6.0f, 6.0f, C(56, 189, 248), 255);
-            drawTextHD(fb, 1508, 1022, secLabel, C(253, 224, 71), false, 370);
+            // Interface Studio : section en cours et message de calibrage
+            uiRoundRect(fb, 1468, 1012, 424, 48, 14, UI_BG0, 215);
+            uiDot(fb, 1492, 1036, 6, uiAccent());
+            uiText(fb, 1510, 1036 - uiLineHeight(UIF_BODY) / 2, secLabel, UI_TEXT, UIF_BODY, UI_ALIGN_LEFT, 362);
 
             if (calibToastTimer > 0) {
                 calibToastTimer--;
-                borderRect(fb, 1468, 962, 424, 42, 2, C(12, 22, 38), g_themeTrimPrimary);
-                drawTextHDCentered(fb, 1680, 971, calibToastText, g_themeTrimSecondary, false, 404);
+                uiRoundRect(fb, 1468, 950, 424, 48, 14, UI_SURF, 235);
+                uiText(fb, 1680, 974 - uiLineHeight(UIF_SMALL_B) / 2, calibToastText, UI_TEXT, UIF_SMALL_B, UI_ALIGN_CENTER, 400);
             }
         }
 
