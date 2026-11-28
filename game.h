@@ -89,6 +89,15 @@ struct Game {
     // Clone Hero Hit Windows (Expert = ±70ms = 140ms total window)
     double hitWindow = 0.070;
     double missWindow = 0.070;
+    // Tolerance de timing ajoutee aux fenetres (reglage "Timing Tolerance") : 0, +25 ms ou +50 ms
+    double toleranceExtra = 0.0;
+
+    // Fenetres de base de Clone Hero selon la difficulte (±70 ms en Expert) + tolerance choisie
+    void applyHitWindows() {
+        double base = (difficulty == 0) ? 0.085 : (difficulty == 1) ? 0.078 : (difficulty == 2) ? 0.074 : 0.070;
+        hitWindow = base + toleranceExtra;
+        missWindow = base + toleranceExtra;
+    }
     int difficulty = 1; // 0=Easy, 1=Medium, 2=Hard, 3=Expert
 
     void reset(Chart* chartPtr, int diff) {
@@ -118,11 +127,7 @@ struct Game {
         lastUpdateTime = 0.0;
         difficulty = diff;
 
-        // Clone Hero hit window scaling by difficulty (±70ms on Expert)
-        if (diff == 0)      { hitWindow = 0.085; missWindow = 0.085; }
-        else if (diff == 1) { hitWindow = 0.078; missWindow = 0.078; }
-        else if (diff == 2) { hitWindow = 0.074; missWindow = 0.074; }
-        else                { hitWindow = 0.070; missWindow = 0.070; }
+        applyHitWindows();
 
         if (ch) {
             double maxEnd = 10.0;

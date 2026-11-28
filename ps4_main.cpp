@@ -4881,6 +4881,13 @@ static const int64_t CALIB_PERIOD = 48000LL * 60 / CALIB_BPM;  // 28800 trames e
 static std::atomic<bool>    g_calibAudioActive{false};
 static std::atomic<bool>    g_calibClicksAudible{true}; // false = assistant video (flashs silencieux)
 static std::atomic<int>     g_videoMs{0};               // avance d'affichage des notes (retard de l'ecran)
+// Tolerance de timing : 0 Normal (Clone Hero, ±70-85 ms), 1 Large (+25 ms, ~Guitar Hero), 2 Tres large (+50 ms)
+static std::atomic<int>     g_timingTolerance{0};
+static inline double timingToleranceSec() { int t = g_timingTolerance.load(); return t == 1 ? 0.025 : t == 2 ? 0.050 : 0.0; }
+static inline const char* timingToleranceName() {
+    int t = g_timingTolerance.load();
+    return t == 1 ? "LARGE (GUITAR HERO FEEL)" : t == 2 ? "EXTRA LARGE" : "NORMAL (CLONE HERO)";
+}
 static std::atomic<int64_t> g_calibFrame{0};
 static std::atomic<int>     g_calibHitCount{0};
 static double               g_calibHits[64];
@@ -4904,6 +4911,7 @@ static void saveUserSettings() {
     fprintf(f, "tap_mode=%d\n", g_tapMode.load() ? 1 : 0);
     fprintf(f, "calib_ms=%d\n", g_calibMs.load());
     fprintf(f, "video_ms=%d\n", g_videoMs.load());
+    fprintf(f, "timing_tolerance=%d\n", g_timingTolerance.load());
     fprintf(f, "ctrl_preset=%d\n", controllerPreset);
     fprintf(f, "song_sort_mode=%d\n", g_songSortMode);
     fprintf(f, "theme_preset=%d\n", g_themePresetIdx);
@@ -4949,6 +4957,7 @@ static void loadUserSettings() {
         else if (k == "tap_mode") g_tapMode.store(val != 0);
         else if (k == "calib_ms") g_calibMs.store(std::clamp(val, -250, 250));
         else if (k == "video_ms") g_videoMs.store(std::clamp(val, -250, 250));
+        else if (k == "timing_tolerance") g_timingTolerance.store(std::clamp(val, 0, 2));
         else if (k == "gh_tilt_rest") g_ghCfg.tiltRest = std::clamp(val, -1, 1023);
         else if (k == "gh_tilt_dir") g_ghCfg.tiltDirection = std::clamp(val, -1, 1);
         else if (k == "gh_tilt_thr") g_ghCfg.tiltThreshold = std::clamp(val, 5, 500);
@@ -5406,6 +5415,7 @@ static void renderMenuBackdrop(uint32_t* fb, int darkenAlpha = 22) {
 static bool startSongSession(const SongEntry& se, int diffIdx, double customStartSec, Chart& chart, Game& game) {
     g_appState.store(STATE_TRACKLIST);
 
+    game.toleranceExtra = timingToleranceSec(); // fenetres de jugement + tolerance choisie
     // Nouveau journal des entrees pour ce morceau (/data/GH/input_log.txt)
     if (g_inputLog) fclose(g_inputLog);
     g_inputLog = fopen("/data/GH/input_log.txt", "w");
@@ -6100,7 +6110,7 @@ int main() {
                 ensureMenuBackdropVideoOpen(false);
             }
 
-            const int subMenuCounts[6] = { 6, 6, 4, 8, 11, 0 };
+            const int subMenuCounts[6] = { 6, 6, 4, 9, 11, 0 };
             int curSubMenuRows = subMenuCounts[g_settingsSubMenu];
             int totalBgDropdownItems = getBackgroundDropdownCount();
 
@@ -6524,6 +6534,13 @@ int main() {
                             g_videoMs.store(std::clamp(g_videoMs.load() + delta, -250, 250));
                             saveUserSettings();
                         }
+                    } else if (settingsCursor == 8) { // 9. Tolerance de timing
+                        if ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) || stickX != 0) {
+                            int delta = ((pressed & ORBIS_PAD_BUTTON_LEFT) || stickX < 0) ? 2 : 1;
+                            g_timingTolerance.store((g_timingTolerance.load() + delta) % 3);
+                            g.toleranceExtra = timingToleranceSec();
+                            saveUserSettings();
+                        }
                     }
                 }
                 // ------------------------------------------------------------
@@ -6859,8 +6876,8 @@ int main() {
                         }
                     }
                     // TAB 3: AUDIO & CALIBRATION
-                    else if (g_settingsSubMenu == 3 && r < 8) {
-                        const char* audioLabels[8] = {
+                    else if (g_settingsSubMenu == 3 && r < 9) {
+                        const char* audioLabels[9] = {
                             "1. Audio Latency Calibration Offset",
                             "2. Stadium Crowd Cheering Audio (Finale)",
                             "3. Guitar Miss & Overstrum Flub Sound",
@@ -6868,7 +6885,8 @@ int main() {
                             "5. Rescan Songs & User Videos in /data/GH",
                             "6. Calibrate Audio + Video (Guided, 2 Steps)",
                             "7. USB Guitar Tilt Calibration",
-                            "8. Video Offset (Left / Right to Adjust)"
+                            "8. Video Offset (Left / Right to Adjust)",
+                            "9. Timing Tolerance (Hit Window)"
                         };
                         drawTextHD(fb, labelX, textY, audioLabels[r], isSel ? C(255, 255, 255) : C(195, 208, 226), false, 640);
 
@@ -6901,6 +6919,10 @@ int main() {
                             char vidBuf[96];
                             snprintf(vidBuf, sizeof(vidBuf), "< %+d ms >", g_videoMs.load());
                             drawTextHDRight(fb, 1334, textY, vidBuf, g_themeTrimSecondary, false, 560);
+                        } else if (r == 8) {
+                            char tolBuf[96];
+                            snprintf(tolBuf, sizeof(tolBuf), "< %s >", timingToleranceName());
+                            drawTextHDRight(fb, 1334, textY, tolBuf, g_themeTrimSecondary, false, 560);
                         }
                     }
                     // TAB 4: GAMEPLAY & CONTROLS
@@ -10234,7 +10256,7 @@ int main() {
                 }
             }
         } else if (state == STATE_PAUSED) {
-            const int numPauseItems = 9;
+            const int numPauseItems = 10;
             if ((pressed & ORBIS_PAD_BUTTON_OPTIONS) || (pressed & ORBIS_PAD_BUTTON_CIRCLE)) {
                 g_tail.store(g_head.load());
                 g_appState.store(STATE_PLAYING);
@@ -10280,8 +10302,16 @@ int main() {
                     g_videoMs.store(std::clamp(g_videoMs.load() + delta, -250, 250));
                     saveUserSettings();
                 }
-                // 6. PRACTICE SECTION
-                if (pauseCursor == 6 && !chart.sections.empty()) {
+                // 6. TIMING TOLERANCE (fenetres de jugement, appliquees tout de suite)
+                if (pauseCursor == 6 && ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) || stickX != 0)) {
+                    int delta = ((pressed & ORBIS_PAD_BUTTON_LEFT) || stickX < 0) ? 2 : 1;
+                    g_timingTolerance.store((g_timingTolerance.load() + delta) % 3);
+                    g.toleranceExtra = timingToleranceSec();
+                    g.applyHitWindows();
+                    saveUserSettings();
+                }
+                // 7. PRACTICE SECTION
+                if (pauseCursor == 7 && !chart.sections.empty()) {
                     int sc = (int)chart.sections.size();
                     if ((pressed & ORBIS_PAD_BUTTON_LEFT) || stickX < 0)  pauseSectionCursor = (pauseSectionCursor - 1 + sc) % sc;
                     if ((pressed & ORBIS_PAD_BUTTON_RIGHT) || stickX > 0) pauseSectionCursor = (pauseSectionCursor + 1) % sc;
@@ -10297,8 +10327,8 @@ int main() {
                         continue;
                     }
                 }
-                // 6. BOT AUTOPLAY
-                if (pauseCursor == 7 && ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) || stickX != 0)) {
+                // 8. BOT AUTOPLAY
+                if (pauseCursor == 8 && ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) || stickX != 0)) {
                     g_botAutoplay.store(!g_botAutoplay.load());
                 }
                 // Action Confirm
@@ -10312,7 +10342,7 @@ int main() {
                             prevGameFlubEvents = 0;
                             cachedSectionIdx = 0;
                         }
-                    } else if (pauseCursor == 8) {
+                    } else if (pauseCursor == 9) {
                         showDiffModal = false;
                         g_guitarStemMuted.store(false);
                         ensureMenuBackdropVideoOpen(true);
@@ -10678,13 +10708,14 @@ int main() {
             drawTextHDRight(fb, pmX + pmW - 52, pmY + 108, progTimeBuf, g_themeTrimSecondary, false, 240);
 
             // Left Column (pmX + 34 .. pmX + 834): 8 macOS 26/27 Liquid Glass Action Capsules with Right Value Badges
-            const char* itemLabels[9] = {
+            const char* itemLabels[10] = {
                 "RESUME PERFORMANCE",
                 "RESTART SONG FROM INTRO",
                 "DIFFICULTY LEVEL",
                 "FRET INPUT MODE",
                 "AUDIO CALIBRATION",
                 "VIDEO CALIBRATION",
+                "TIMING TOLERANCE",
                 "PRACTICE SECTION",
                 "BOT AUTOPLAY",
                 "QUIT TO SETLIST BROWSER"
@@ -10694,6 +10725,7 @@ int main() {
             std::string valMode = g_tapMode.load() ? "< TAP MODE (NO STRUM) >" : "< STRUM REQUIRED >";
             char valCalib[48];
             snprintf(valCalib, sizeof(valCalib), "< %+d ms >", g_calibMs.load());
+            std::string valTol = std::string("< ") + timingToleranceName() + " >";
             char valVideo[48];
             snprintf(valVideo, sizeof(valVideo), "< %+d ms >", g_videoMs.load());
             std::string valSec = "< FULL SONG >";
@@ -10704,23 +10736,24 @@ int main() {
             }
             std::string valBot = g_botAutoplay.load() ? "< ON >" : "< OFF >";
 
-            const char* itemBadges[9] = {
+            const char* itemBadges[10] = {
                 "PLAY",
                 "REPLAY",
                 valDiff.c_str(),
                 valMode.c_str(),
                 valCalib,
                 valVideo,
+                valTol.c_str(),
                 valSec.c_str(),
                 valBot.c_str(),
                 "EXIT"
             };
 
-            for (int i = 0; i < 9; i++) {
+            for (int i = 0; i < 10; i++) {
                 int bx = pmX + 34;
-                int by = pmY + 158 + i * 74;
+                int by = pmY + 158 + i * 68;
                 int bw = 800;
-                int bh = 64;
+                int bh = 60;
                 bool sel = (i == pauseCursor);
                 if (sel) {
                     drawSlantedButton(fb, bx, by, bw, bh, 0.14f, C(250, 250, 252), g_themeTrimPrimary, 3);
