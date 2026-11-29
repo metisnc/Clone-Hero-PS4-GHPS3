@@ -4867,6 +4867,7 @@ static void loadUserSettings() {
     // Theme de notes enregistre : charge ses planches (retour au rendu Studio si le dossier a disparu)
     scanNoteThemes();
     applyThemeSelections();
+    themeWaitLoads();   // demarrage : le theme est pret avant le premier affichage
 }
 
 static std::atomic<bool> g_catalogDirty{false};
@@ -5497,6 +5498,7 @@ static bool startSongSession(const SongEntry& se, int diffIdx, double customStar
         }
     }
 
+    themeWaitLoads();   // un theme en cours de chargement est termine avant de construire la piste
     // Decor de scene du theme (s'il est choisi) : une image au hasard a la place des videos de fond
     std::string stageImg = themePickStageImage();
     if (!stageImg.empty()) songBg = stageImg;
@@ -5951,6 +5953,11 @@ int main() {
         int pressed = g_uiPressed.exchange(0);
         g_hdGuitarHints = g_ghConnected.load(); // aides d'ecran en pastilles de frettes si guitare USB
         int state = g_appState.load();
+        // Theme charge en arriere-plan : integre des qu'il est pret (piste reconstruite si ses rails arrivent)
+        if (unsigned themeDone = themeAsyncPoll()) {
+            if ((themeDone & (1u << TE_TRACK)) && state != STATE_PLAYING && state != STATE_PAUSED)
+                buildStageCaches(nullptr, fretboardTheme);
+        }
         if (state != STATE_PLAYING && state != STATE_PAUSED && state != STATE_RESULTS &&
             (g_bridgeNeedsCatalogRefresh.exchange(false) || g_rvNeedsCatalogRefresh.exchange(false))) {
             refreshBridgeInstalledFlags();

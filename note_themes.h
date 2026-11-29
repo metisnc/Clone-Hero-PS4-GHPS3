@@ -98,7 +98,16 @@ static unsigned themeDirElemMask(const std::string& base) {
     return m;
 }
 
+static uint64_t g_themeScanUs = 0;
+static void scanNoteThemesNow();
+// Liste des themes : relue au plus toutes les 3 s (chaque lecture ouvre une quinzaine de fichiers par theme)
 static void scanNoteThemes() {
+    uint64_t now = (uint64_t)sceKernelGetProcessTime();
+    if (g_themeScanUs && now - g_themeScanUs < 3000000ull) return;
+    g_themeScanUs = now;
+    scanNoteThemesNow();
+}
+static void scanNoteThemesNow() {
     g_noteThemeNames.clear();
     g_noteThemeElemMask.clear();
     DIR* d = opendir(NOTE_THEMES_DIR);
@@ -276,7 +285,8 @@ static bool loadThemeSheet(const std::string& path, ThemeSheet& out, bool hq = f
         if (nw < 8 || nh < 4) break;
         ThemeLevel l;
         l.w = nw; l.h = nh;
-        l.px = themeAreaResample(out.lv[0].px.data(), w, h, 0, 0, (float)w, (float)h, nw, nh);
+        const ThemeLevel& pv = out.lv.back();   // a partir du niveau precedent (x 0,75) : bien plus rapide
+        l.px = themeAreaResample(pv.px.data(), pv.w, pv.h, 0, 0, (float)pv.w, (float)pv.h, nw, nh);
         out.lv.push_back(std::move(l));
     }
     return true;
@@ -408,33 +418,139 @@ static bool themeHasFlameAnim(const std::string& name) { return themeFileExists(
 static bool themeHasGlow(const std::string& name) { return themeFileExists(std::string(NOTE_THEMES_DIR) + "/" + name + "/hitglow.png"); }
 
 // Applique les choix : charge ce qui manque, libere les themes plus utilises, vide les images preparees
-static void applyThemeSelections() {
-    if (g_themeElemSel[TE_FLAMES] == THEME_FLAMES_NONE) g_themeElemSel[TE_FLAMES].clear();
-    g_flamesNone = g_themeElemSel[TE_FLAMES].empty();   // Studio : pas de flamme
-    g_flamesGlow = g_themeElemSel[TE_FLAMES].find("#glow") != std::string::npos;
+// ---------------------------------------------------------------- Chargement en arriere-plan
+// Les images d'un theme sont chargees et preparees par un fil separe : les reglages restent fluides.
+// Un element s'affiche (sinon rendu Studio) des que ses images sont pretes. Un seul chargement a la fois.
+struct ThemeLoadJob { std::string name; unsigned mask = 0; NoteTheme result; };
+static ThemeLoadJob* g_themeJob = nullptr;
+static std::atomic<bool> g_themeJobDone{false};
+static pthread_t g_themeJobThread;
+static unsigned g_themeUseTick = 0;
+static std::map<std::string, unsigned> g_themeLastUse;    // pour garder les 2 themes quittes les plus recents
+
+static void* themeJobMain(void* arg) {
+    ThemeLoadJob* j = (ThemeLoadJob*)arg;
+    j->result.name = j->name;
+    for (int e = 0; e < TE_COUNT; e++) if (j->mask & (1u << e)) loadThemeElem(j->result, e);
+    g_themeJobDone.store(true);
+    return nullptr;
+}
+
+// Deplace les images d'un element d'un theme charge vers le theme en memoire
+static void themeMoveElem(NoteTheme& d, NoteTheme& s, int e) {
+    switch (e) {
+        case TE_NOTES: d.notes = std::move(s.notes); break;
+        case TE_FRETS: d.frets = std::move(s.frets); break;
+        case TE_TRACK:
+            d.sideBars = std::move(s.sideBars); d.centerLines = std::move(s.centerLines);
+            d.bpmMeasure = std::move(s.bpmMeasure); d.bpmBeat = std::move(s.bpmBeat); d.bpmHalf = std::move(s.bpmHalf);
+            d.sideBarsEdge = s.sideBarsEdge; break;
+        case TE_ROCK: for (int i = 0; i < 3; i++) d.rockFace[i] = std::move(s.rockFace[i]); d.rockNeedle = std::move(s.rockNeedle); break;
+        case TE_SP: d.spLight = std::move(s.spLight); break;
+        case TE_MULT: d.multTubes = std::move(s.multTubes); d.multHousing = std::move(s.multHousing); break;
+        case TE_FLAMES: d.flameAnim = std::move(s.flameAnim); d.hitGlow = std::move(s.hitGlow); break;
+        case TE_TAILS: for (int i = 0; i < 7; i++) { d.tail[i] = std::move(s.tail[i]); d.tailEnd[i] = std::move(s.tailEnd[i]); } break;
+        default: break;
+    }
+    d.loadedMask |= 1u << e;
+}
+
+// Elements fournis par un theme : liste en cache, sinon lecture du dossier
+static unsigned themeMaskOf(const std::string& name) {
+    for (size_t i = 0; i < g_noteThemeNames.size(); i++) if (g_noteThemeNames[i] == name) return g_noteThemeElemMask[i];
+    return themeDirElemMask(std::string(NOTE_THEMES_DIR) + "/" + name);
+}
+
+// Pointeurs de dessin : un element n'est actif que si ses images sont chargees
+static void themeRefreshPointers() {
     for (int e = 0; e < TE_COUNT; e++) {
         g_themeFor[e] = nullptr;
         std::string base = themeSelBase(g_themeElemSel[e]);
         if (base.empty()) continue;
-        if (!themeDirElemMask(std::string(NOTE_THEMES_DIR) + "/" + base)) { g_themeElemSel[e].clear(); continue; }
-        NoteTheme& t = g_themeLoaded[base];
-        t.name = base;
-        loadThemeElem(t, e);
+        auto it = g_themeLoaded.find(base);
+        if (it != g_themeLoaded.end() && (it->second.loadedMask & (1u << e))) g_themeFor[e] = &it->second;
     }
-    // Themes qui ne servent plus : liberes
-    for (auto it = g_themeLoaded.begin(); it != g_themeLoaded.end();) {
-        bool used = false;
-        for (int e = 0; e < TE_COUNT; e++) if (themeSelBase(g_themeElemSel[e]) == it->first) used = true;
-        it = used ? std::next(it) : g_themeLoaded.erase(it);
-    }
+}
+
+// Lance le chargement du prochain element manquant (s'il n'y en a pas deja un en cours)
+static void themeStartNextJob() {
+    if (g_themeJob) return;
     for (int e = 0; e < TE_COUNT; e++) {
         std::string base = themeSelBase(g_themeElemSel[e]);
         if (base.empty()) continue;
-        auto it = g_themeLoaded.find(base);
-        g_themeFor[e] = it != g_themeLoaded.end() ? &it->second : nullptr;
+        NoteTheme& t = g_themeLoaded[base];
+        t.name = base;
+        if (t.loadedMask & (1u << e)) continue;
+        // Tous les elements manquants de ce theme dans le meme chargement
+        unsigned mask = 0;
+        for (int k = 0; k < TE_COUNT; k++)
+            if (themeSelBase(g_themeElemSel[k]) == base && !(t.loadedMask & (1u << k)) && k != TE_SOUNDS) mask |= 1u << k;
+        if (!mask) { t.loadedMask |= 1u << e; continue; }
+        g_themeJob = new ThemeLoadJob();
+        g_themeJob->name = base;
+        g_themeJob->mask = mask;
+        g_themeJobDone.store(false);
+        if (pthread_create(&g_themeJobThread, nullptr, themeJobMain, g_themeJob) != 0) {
+            themeJobMain(g_themeJob);   // pas de fil disponible : chargement direct
+            pthread_t none{}; g_themeJobThread = none;
+        }
+        return;
     }
+}
+
+// A appeler a chaque image : integre un chargement termine. Renvoie les elements devenus disponibles.
+static unsigned themeAsyncPoll() {
+    if (!g_themeJob || !g_themeJobDone.load()) return 0;
+    if (g_themeJobThread) pthread_join(g_themeJobThread, nullptr);
+    g_themeJobThread = pthread_t{};
+    ThemeLoadJob* j = g_themeJob;
+    g_themeJob = nullptr;
+    NoteTheme& d = g_themeLoaded[j->name];
+    d.name = j->name;
+    for (int e = 0; e < TE_COUNT; e++) if (j->mask & (1u << e)) themeMoveElem(d, j->result, e);
+    unsigned done = j->mask;
+    delete j;
+    themeRefreshPointers();
+    g_themeExactCache.clear();
+    themeStartNextJob();
+    return done;
+}
+
+// Attend la fin des chargements (demarrage du jeu, lancement d'un morceau)
+static void themeWaitLoads() {
+    for (int guard = 0; guard < 16 && g_themeJob; guard++) {
+        if (g_themeJobThread) pthread_join(g_themeJobThread, nullptr);
+        g_themeJobThread = pthread_t{};
+        g_themeJobDone.store(true);
+        themeAsyncPoll();
+    }
+}
+
+static void applyThemeSelections() {
+    if (g_themeElemSel[TE_FLAMES] == THEME_FLAMES_NONE) g_themeElemSel[TE_FLAMES].clear();
+    g_flamesNone = g_themeElemSel[TE_FLAMES].empty();   // Studio : pas de flamme
+    g_flamesGlow = g_themeElemSel[TE_FLAMES].find("#glow") != std::string::npos;
+    g_themeUseTick++;
+    for (int e = 0; e < TE_COUNT; e++) {
+        std::string base = themeSelBase(g_themeElemSel[e]);
+        if (base.empty()) continue;
+        if (!themeMaskOf(base)) { g_themeElemSel[e].clear(); continue; }
+        g_themeLoaded[base].name = base;
+        g_themeLastUse[base] = g_themeUseTick;
+    }
+    // Themes quittes : les 2 plus recents restent en memoire (revenir dessus est immediat), les autres sont liberes
+    std::vector<std::pair<unsigned, std::string>> unused;
+    for (auto& kv : g_themeLoaded) {
+        bool used = false;
+        for (int e = 0; e < TE_COUNT; e++) if (themeSelBase(g_themeElemSel[e]) == kv.first) used = true;
+        if (!used) unused.push_back({ g_themeLastUse[kv.first], kv.first });
+    }
+    std::sort(unused.begin(), unused.end());
+    for (size_t i = 0; i + 2 < unused.size(); i++) { g_themeLoaded.erase(unused[i].second); g_themeLastUse.erase(unused[i].second); }
+    themeRefreshPointers();
     g_themeExactCache.clear();
     applyThemeSounds();
+    themeStartNextJob();
 }
 
 // Theme d'un element ("" = Studio) ; tous les elements a la fois avec selectAllThemeElems
