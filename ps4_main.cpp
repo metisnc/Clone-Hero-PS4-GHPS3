@@ -5148,6 +5148,7 @@ static void renderMenuBackdrop(uint32_t* fb, int darkenAlpha = 22) {
 }
 
 // Interface "Studio" (refonte graphique) : composants et ecrans
+#include "logo_png.h"   // logo du menu d accueil (PNG integre)
 #include "ui_studio.h"
 
 // ---------------------------------------------------------------- Load Song & Difficulty

@@ -218,13 +218,47 @@ static void uiSongStats(uint32_t* fb, int x, int y, int w, const SongEntry& s) {
     uiText(fb, x + 2 * colW, y + 30, buf, UI_TEXT, UIF_BODY_B);
 }
 
+// ---------------------------------------------------------------- Logo (PNG integre, decode une fois)
+// Dessine le logo avec son alpha ; renvoie sa hauteur (0 si le decodage a echoue).
+static int uiDrawLogo(uint32_t* fb, int x, int y) {
+    static unsigned char* s_px = nullptr;
+    static int s_w = 0, s_h = 0;
+    static bool s_tried = false;
+    if (!s_tried) {
+        s_tried = true;
+        int ch = 0;
+        s_px = stbi_load_from_memory(g_logoPng, (int)g_logoPngLen, &s_w, &s_h, &ch, 4);
+    }
+    if (!s_px) return 0;
+    for (int j = 0; j < s_h; j++) {
+        int py = y + j;
+        if ((unsigned)py >= (unsigned)H) continue;
+        uint32_t* row = fb + (size_t)py * W;
+        const unsigned char* src = s_px + (size_t)j * s_w * 4;
+        for (int i = 0; i < s_w; i++) {
+            int px = x + i;
+            if ((unsigned)px >= (unsigned)W) continue;
+            int a = src[i * 4 + 3];
+            if (a == 0) continue;
+            uint32_t c = C(src[i * 4], src[i * 4 + 1], src[i * 4 + 2]);
+            row[px] = a >= 255 ? c : lerpCol(row[px], c, a);
+        }
+    }
+    return s_h;
+}
+
 // ---------------------------------------------------------------- Menu principal
 static void drawStudioMainMenu(uint32_t* fb, const std::vector<SongEntry>& catalog, int selectedSong, int cursor) {
     uiPageBackground(fb);
 
-    // En-tete : nom de l'application + etat de la guitare
-    uiText(fb, UI_MARGIN, 84, "Clone Hero", UI_TEXT, UIF_TITLE);
-    uiText(fb, UI_MARGIN + 4, 84 + uiLineHeight(UIF_TITLE), "PS4 GUITAR EDITION", uiAccent(), UIF_SMALL_B);
+    // En-tete : logo + edition + etat de la guitare (texte "Clone Hero" si le logo ne se charge pas)
+    int logoH = uiDrawLogo(fb, UI_MARGIN - 6, 34);
+    if (logoH > 0) {
+        uiText(fb, UI_MARGIN, 34 + logoH + 8, "PS4 GUITAR EDITION", uiAccent(), UIF_SMALL_B);
+    } else {
+        uiText(fb, UI_MARGIN, 84, "Clone Hero", UI_TEXT, UIF_TITLE);
+        uiText(fb, UI_MARGIN + 4, 84 + uiLineHeight(UIF_TITLE), "PS4 GUITAR EDITION", uiAccent(), UIF_SMALL_B);
+    }
     uiGuitarStatus(fb, W - UI_MARGIN, 100);
 
     // Menu : titres seuls, seule l'entree selectionnee est surlignee
