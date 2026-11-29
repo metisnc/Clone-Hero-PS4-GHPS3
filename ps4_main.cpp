@@ -2630,6 +2630,8 @@ static void drawCloneHeroReceptorProcedural(uint32_t* fb, float cx, float cy, fl
     }
 }
 
+#include "note_themes.h"   // themes de notes et de boutons (/data/GH/themes)
+
 // Pre-Baked Premultiplied 3D Fret Receptor Sprite Cache (5 Lanes x 4 States, 192x112 each)
 // Captures 100% of the procedural 3D detail once on first use and blits in <0.04ms per frame!
 static constexpr int RECEPTOR_SPR_W = 192;
@@ -2686,6 +2688,8 @@ static int getLaneIndexFromColor(uint32_t c) {
 
 static void drawCloneHeroReceptor(uint32_t* fb, float cx, float cy, float rx, float ry, uint32_t laneCol, uint32_t laneBright, bool isHeld, bool laneEnabled, bool isSustainedOrHit = false) {
     int laneIdx = getLaneIndexFromColor(laneCol);
+    // Theme de notes choisi dans les reglages : boutons tires de son fretbuttons.png
+    if (themeDrawFret(fb, cx, cy, rx, laneIdx, isHeld, laneEnabled, isSustainedOrHit)) return;
     if (laneIdx >= 0 && std::fabs(rx - 78.12f) < 4.0f) {
         int stateIdx = !laneEnabled ? 3 : (isHeld ? 1 : (isSustainedOrHit ? 2 : 0));
         if (!g_receptorSpriteBaked[laneIdx][stateIdx]) {
@@ -3105,6 +3109,9 @@ static int getGemPaletteIndex(uint32_t laneCol, bool isMissed) {
 }
 
 static void drawCloneHeroGem(uint32_t* fb, float cx, float cy, float rx, float ry, uint32_t laneCol, bool isHopo, bool isStarPower, bool isMissed) {
+    // Theme de notes choisi dans les reglages : note tiree de son notes.png (lane -1 = Star Power active)
+    if (themeDrawGem(fb, cx, cy, rx, laneCol == C(56, 189, 248) ? -1 : getLaneIndexFromColor(laneCol),
+                     isHopo, isStarPower, isMissed)) return;
     int palIdx  = getGemPaletteIndex(laneCol, isMissed);
     int hopoIdx = isHopo ? 1 : 0;
     int spIdx   = (isStarPower && !isMissed) ? 1 : 0;
@@ -4650,6 +4657,7 @@ static void saveUserSettings() {
     fprintf(f, "flub_sound=%d\n", g_flubSoundEnabled ? 1 : 0);
     fprintf(f, "bot_autoplay=%d\n", g_botAutoplay.load() ? 1 : 0);
     fprintf(f, "song_browser_style=%d\n", g_songBrowserStyle);
+    fprintf(f, "note_theme=%s\n", g_noteThemeSelected.c_str());
     for (int s = 0; s < NUM_COLOR_SLOTS; s++) {
         fprintf(f, "slot_h_%d=%d\n", s, g_themeSlotH[s]);
         fprintf(f, "slot_s_%d=%d\n", s, g_themeSlotS[s]);
@@ -4709,6 +4717,8 @@ static void loadUserSettings() {
         } else if (k.rfind("slot_v_", 0) == 0) {
             int idx = atoi(k.c_str() + 7);
             if (idx >= 0 && idx < NUM_COLOR_SLOTS) g_themeSlotV[idx] = std::clamp(val, 0, 100);
+        } else if (k == "note_theme") {
+            g_noteThemeSelected = vStr;
         } else if (k.rfind("lane_mask_", 0) == 0) {
             int idx = atoi(k.c_str() + 10);
             if (idx >= 0 && idx < 6 && val > 0) g_laneMasks[idx].store(val);
@@ -4716,6 +4726,9 @@ static void loadUserSettings() {
     }
     fclose(f);
     recomputeThemeColorsFromHsv();
+    // Theme de notes enregistre : charge ses planches (retour au rendu Studio si le dossier a disparu)
+    scanNoteThemes();
+    if (!g_noteThemeSelected.empty()) selectNoteTheme(std::string(g_noteThemeSelected));
 }
 
 static std::atomic<bool> g_catalogDirty{false};
@@ -6268,10 +6281,21 @@ int main() {
                             buildStageCaches(nullptr, fretboardTheme);
                             saveUserSettings();
                         }
-                    } else if (settingsCursor == 3) { // 4. Note Speed / Hyperspeed
+                    } else if (settingsCursor == 3) { // 4. Style des notes : Studio ou un theme de /data/GH/themes
                         if ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) || stickX != 0) {
+                            scanNoteThemes();
+                            int n = (int)g_noteThemeNames.size() + 1;   // 0 = Studio
+                            int cur = 0;
+                            for (int t = 0; t < (int)g_noteThemeNames.size(); t++)
+                                if (g_noteThemeNames[t] == g_noteThemeSelected) cur = t + 1;
+                            int delta = ((pressed & ORBIS_PAD_BUTTON_LEFT) || stickX < 0) ? n - 1 : 1;
+                            int next = (cur + delta) % n;
+                            bool ok = selectNoteTheme(next == 0 ? std::string() : g_noteThemeNames[next - 1]);
+                            saveUserSettings();
                             scanBannerTimer = 120;
-                            snprintf(scanBannerText, sizeof(scanBannerText), "NOTE SPEED CALIBRATED: STANDARD (1.0X)");
+                            if (n == 1) snprintf(scanBannerText, sizeof(scanBannerText), "No theme found in /data/GH/themes");
+                            else if (!ok) snprintf(scanBannerText, sizeof(scanBannerText), "This theme could not be loaded");
+                            else scanBannerTimer = 0;
                         }
                     }
                 }
@@ -6586,7 +6610,7 @@ int main() {
                             "1. Fretboard Highway Skin (21 Custom Skins)",
                             "2. Auto-Randomize Highway Every Song",
                             "3. Highway Surface Transparency",
-                            "4. Highway Note Speed / Hyperspeed"
+                            "4. Note style"
                         };
                         drawTextHD(fb, labelX, textY, hwyLabels[r], isSel ? C(255, 255, 255) : C(195, 208, 226), false, 640);
 
@@ -6601,7 +6625,8 @@ int main() {
                             drawTextHDRight(fb, 1334, textY, (fretboardTheme == 5) ? "< TRANSLUCENT GLASS (80%) >" : "< SOLID ASPHALT (100%) >",
                                             g_themeTrimPrimary, false, 560);
                         } else if (r == 3) {
-                            drawTextHDRight(fb, 1334, textY, "< STANDARD 1.0X >", C(224, 242, 254), false, 560);
+                            std::string styleVal = "< " + (g_noteThemeSelected.empty() ? std::string(hdTr("Studio (built-in)")) : g_noteThemeSelected) + " >";
+                            drawTextHDRight(fb, 1334, textY, styleVal.c_str(), g_themeTrimSecondary, false, 560);
                         }
                     }
                     // TAB 3: AUDIO & CALIBRATION

@@ -216,13 +216,12 @@ static const TrEntry g_trFr[] = {
     { "1. Fretboard Highway Skin (21 Custom Skins)", "1. Apparence de la piste" },
     { "2. Auto-Randomize Highway Every Song", "2. Piste au hasard à chaque morceau" },
     { "3. Highway Surface Transparency", "3. Transparence de la piste" },
-    { "4. Highway Note Speed / Hyperspeed", "4. Vitesse des notes" },
+    { "4. Note style", "4. Style des notes" },
     { "ON (RANDOM PER SONG)", "ACTIVÉ (AU HASARD)" },
     { "OFF (KEEP SELECTED)", "DÉSACTIVÉ (PISTE CHOISIE)" },
     { "TRANSLUCENT GLASS (80%)", "VERRE TRANSLUCIDE (80 %)" },
     { "SOLID ASPHALT (100%)", "OPAQUE (100 %)" },
     { "STANDARD 1.0X", "NORMALE 1.0X" },
-    { "NOTE SPEED CALIBRATED: STANDARD (1.0X)", "VITESSE DES NOTES : NORMALE (1.0X)" },
 
     // Onglet audio et calibrage
     { "1. Audio Latency Calibration Offset", "1. Décalage audio" },
@@ -763,6 +762,10 @@ static const TrEntry g_trFr[] = {
     { "Random", "Au hasard" },
     { "Built-in", "Intégrée" },
     { "Get ready", "Prépare-toi" },
+    // ---------------------------------------------------------------- themes de notes
+    { "Studio (built-in)", "Studio (intégré)" },
+    { "No theme found in /data/GH/themes", "Aucun thème dans /data/GH/themes" },
+    { "This theme could not be loaded", "Ce thème n'a pas pu être chargé" },
 };
 
 #endif // LANG_FR_H

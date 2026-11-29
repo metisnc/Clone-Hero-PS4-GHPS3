@@ -1,0 +1,179 @@
+// Themes de notes : notes et boutons de frettes charges depuis /data/GH/themes/<nom>/
+//
+// Format des packs de themes PC (Frets on Fire / FoFiX / Phase Shift) :
+//   notes.png       : 5 colonnes (vert, rouge, jaune, bleu, orange) x 5 lignes
+//                     0 = note a gratter, 1 = HOPO, 2 = Star Power, 3 = Star Power HOPO,
+//                     4 = notes pendant la Star Power active (colonne 0 = a gratter, 1 = HOPO)
+//   fretbuttons.png : 5 colonnes x 3 lignes (0 = repos, 1 = appuye, 2 = touche / note tenue)
+//
+// Les images ne sont jamais incluses dans le jeu : chaque joueur depose ses packs sur sa PS4.
+// Chaque planche est convertie une fois en alpha premultiplie avec 3 niveaux de reduction (1, 1/2, 1/4),
+// puis dessinee avec un filtrage bilineaire dans le niveau le plus proche : nette de pres comme au loin.
+#pragma once
+#include <dirent.h>
+#include <string>
+#include <vector>
+
+static const char* NOTE_THEMES_DIR = "/data/GH/themes";
+
+struct ThemeSheet {
+    int w[3] = {0, 0, 0}, h[3] = {0, 0, 0};
+    std::vector<uint32_t> px[3];   // (255 - alpha) << 24 | couleur premultipliee, comme les sprites des notes
+    bool ok() const { return !px[0].empty(); }
+};
+
+struct NoteTheme {
+    std::string name;      // nom du dossier
+    bool loaded = false;
+    ThemeSheet notes, frets;
+};
+
+static std::vector<std::string> g_noteThemeNames;   // dossiers trouves dans /data/GH/themes
+static std::string g_noteThemeSelected;             // "" = rendu Studio (dessine par le jeu)
+static NoteTheme g_noteTheme;                        // theme charge (si g_noteThemeSelected n'est pas vide)
+
+static bool themeFileExists(const std::string& p) {
+    FILE* f = fopen(p.c_str(), "rb");
+    if (!f) return false;
+    fclose(f);
+    return true;
+}
+
+static void scanNoteThemes() {
+    g_noteThemeNames.clear();
+    DIR* d = opendir(NOTE_THEMES_DIR);
+    if (!d) return;
+    struct dirent* e;
+    while ((e = readdir(d)) != nullptr) {
+        if (e->d_name[0] == '.') continue;
+        std::string base = std::string(NOTE_THEMES_DIR) + "/" + e->d_name;
+        if (themeFileExists(base + "/notes.png") || themeFileExists(base + "/fretbuttons.png"))
+            g_noteThemeNames.push_back(e->d_name);
+    }
+    closedir(d);
+    std::sort(g_noteThemeNames.begin(), g_noteThemeNames.end());
+}
+
+// Charge une planche PNG en alpha premultiplie + 2 niveaux reduits par moyenne 2x2
+static bool loadThemeSheet(const std::string& path, ThemeSheet& out) {
+    int w = 0, h = 0, ch = 0;
+    unsigned char* data = stbi_load(path.c_str(), &w, &h, &ch, 4);
+    if (!data) return false;
+    out.w[0] = w; out.h[0] = h;
+    out.px[0].resize((size_t)w * h);
+    for (size_t i = 0; i < (size_t)w * h; i++) {
+        unsigned a = data[i * 4 + 3];
+        unsigned r = data[i * 4] * a / 255, g = data[i * 4 + 1] * a / 255, b = data[i * 4 + 2] * a / 255;
+        out.px[0][i] = ((255u - a) << 24) | (r << 16) | (g << 8) | b;
+    }
+    stbi_image_free(data);
+    for (int l = 1; l < 3; l++) {
+        int pw = out.w[l - 1], ph = out.h[l - 1];
+        int nw = std::max(1, pw / 2), nh = std::max(1, ph / 2);
+        out.w[l] = nw; out.h[l] = nh;
+        out.px[l].resize((size_t)nw * nh);
+        const std::vector<uint32_t>& s = out.px[l - 1];
+        for (int y = 0; y < nh; y++) {
+            for (int x = 0; x < nw; x++) {
+                unsigned sa = 0, sr = 0, sg = 0, sb = 0;
+                for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) {
+                    uint32_t p = s[(size_t)std::min(ph - 1, 2 * y + j) * pw + std::min(pw - 1, 2 * x + i)];
+                    sa += p >> 24; sr += (p >> 16) & 0xFF; sg += (p >> 8) & 0xFF; sb += p & 0xFF;
+                }
+                out.px[l][(size_t)y * nw + x] = ((sa / 4) << 24) | ((sr / 4) << 16) | ((sg / 4) << 8) | (sb / 4);
+            }
+        }
+    }
+    return true;
+}
+
+// Selectionne un theme ("" = Studio). Renvoie faux si le dossier n'a aucune planche lisible.
+static bool selectNoteTheme(const std::string& name) {
+    g_noteTheme = NoteTheme();
+    g_noteThemeSelected = name;
+    if (name.empty()) return true;
+    std::string base = std::string(NOTE_THEMES_DIR) + "/" + name;
+    g_noteTheme.name = name;
+    bool n = loadThemeSheet(base + "/notes.png", g_noteTheme.notes);
+    bool f = loadThemeSheet(base + "/fretbuttons.png", g_noteTheme.frets);
+    g_noteTheme.loaded = n || f;
+    if (!g_noteTheme.loaded) { g_noteThemeSelected.clear(); g_noteTheme = NoteTheme(); }
+    return g_noteTheme.loaded;
+}
+
+// Dessine la case (col, row) d'une grille cols x rows, centree sur (cx, cy), large de dstW pixels.
+// grey : 0 = couleurs normales, 1 = grise et assombrie (note ratee, corde desactivee).
+static void drawThemeCell(uint32_t* fb, const ThemeSheet& sh, int cols, int rows, int col, int row,
+                          float cx, float cy, float dstW, float grey = 0.0f) {
+    if (!sh.ok() || dstW < 2.0f) return;
+    float cellW0 = (float)sh.w[0] / cols, cellH0 = (float)sh.h[0] / rows;
+    float scale = dstW / cellW0;                         // taille ecran / taille du niveau 0
+    int lvl = scale < 0.30f ? 2 : (scale < 0.60f ? 1 : 0);
+    const float lvlScale = (float)(1 << lvl);
+    const int sw = sh.w[lvl], shh = sh.h[lvl];
+    const uint32_t* spr = sh.px[lvl].data();
+    float cellW = cellW0 / lvlScale, cellH = cellH0 / lvlScale;
+    float sx0 = col * cellW, sy0 = row * cellH;          // coin de la case dans le niveau choisi
+    float k = (cellW / dstW);                            // pixels source par pixel ecran
+    float dstH = cellH / k;
+    int x0 = std::max(0, (int)std::floor(cx - dstW * 0.5f)), x1 = std::min(W - 1, (int)std::ceil(cx + dstW * 0.5f));
+    int y0 = std::max(0, (int)std::floor(cy - dstH * 0.5f)), y1 = std::min(H - 1, (int)std::ceil(cy + dstH * 0.5f));
+    const int cxMin = (int)std::floor(sx0), cxMax = (int)std::ceil(sx0 + cellW) - 1;
+    const int cyMin = (int)std::floor(sy0), cyMax = (int)std::ceil(sy0 + cellH) - 1;
+    auto texel = [&](int x, int y) -> uint32_t {
+        if (x < cxMin || x > cxMax || y < cyMin || y > cyMax || x >= sw || y >= shh) return 0xFF000000u;
+        return spr[(size_t)y * sw + x];
+    };
+    auto lerp4 = [](uint32_t a, uint32_t b, uint32_t f) -> uint32_t {
+        uint32_t ag = (a >> 8) & 0x00FF00FFu, arb = a & 0x00FF00FFu;
+        uint32_t bg = (b >> 8) & 0x00FF00FFu, brb = b & 0x00FF00FFu;
+        return (((arb * (256 - f) + brb * f) >> 8) & 0x00FF00FFu) | ((ag * (256 - f) + bg * f) & 0xFF00FF00u);
+    };
+    for (int py = y0; py <= y1; py++) {
+        float v = sy0 + ((float)py + 0.5f - (cy - dstH * 0.5f)) * k - 0.5f;
+        int iy = (int)std::floor(v);
+        uint32_t fy = (uint32_t)((v - iy) * 256.0f);
+        uint32_t* row = fb + (size_t)py * W;
+        for (int px = x0; px <= x1; px++) {
+            float u = sx0 + ((float)px + 0.5f - (cx - dstW * 0.5f)) * k - 0.5f;
+            int ix = (int)std::floor(u);
+            uint32_t fx = (uint32_t)((u - ix) * 256.0f);
+            uint32_t t00 = texel(ix, iy), t10 = texel(ix + 1, iy), t01 = texel(ix, iy + 1), t11 = texel(ix + 1, iy + 1);
+            if ((t00 & t10 & t01 & t11) >= 0xFF000000u) continue;
+            uint32_t sp = lerp4(lerp4(t00, t10, fx), lerp4(t01, t11, fx), fy);
+            uint32_t invA = sp >> 24;
+            if (invA >= 255) continue;
+            if (grey > 0.0f) {
+                uint32_t r = (sp >> 16) & 0xFF, g = (sp >> 8) & 0xFF, b = sp & 0xFF;
+                uint32_t l = (r * 77 + g * 151 + b * 28) >> 8;
+                l = (uint32_t)(l * (1.0f - 0.45f * grey));
+                auto mix = [&](uint32_t c) { return (uint32_t)(c + (l - (float)c) * grey); };
+                sp = (sp & 0xFF000000u) | (mix(r) << 16) | (mix(g) << 8) | mix(b);
+            }
+            uint32_t d = row[px];
+            uint32_t rb = (((d & 0x00FF00FFu) * invA) >> 8) & 0x00FF00FFu;
+            uint32_t g  = (((d & 0x0000FF00u) * invA) >> 8) & 0x0000FF00u;
+            row[px] = (0xFF000000u | (sp & 0x00FFFFFFu)) + (rb | g);
+        }
+    }
+}
+
+// Note a partir du theme. lane : 0..4, ou -1 pour une note pendant la Star Power active (cyan).
+static bool themeDrawGem(uint32_t* fb, float cx, float cy, float rx, int lane, bool isHopo, bool isStarPower, bool isMissed) {
+    if (!g_noteTheme.loaded || !g_noteTheme.notes.ok()) return false;
+    int col, row;
+    if (lane < 0) { col = isHopo ? 1 : 0; row = 4; }
+    else          { col = lane; row = isStarPower ? (isHopo ? 3 : 2) : (isHopo ? 1 : 0); }
+    // La note du theme occupe ~87 % de sa case : la case fait 2,5 rayons de large
+    drawThemeCell(fb, g_noteTheme.notes, 5, 5, col, row, cx, cy, rx * 2.5f, isMissed ? 1.0f : 0.0f);
+    return true;
+}
+
+// Bouton de frette a partir du theme
+static bool themeDrawFret(uint32_t* fb, float cx, float cy, float rx, int lane, bool isHeld, bool laneEnabled, bool isHit) {
+    if (!g_noteTheme.loaded || !g_noteTheme.frets.ok() || lane < 0 || lane > 4) return false;
+    int row = !laneEnabled ? 0 : (isHeld ? 1 : (isHit ? 2 : 0));
+    // rx = 0,465 x largeur de corde ; la case du bouton fait la largeur de la corde
+    drawThemeCell(fb, g_noteTheme.frets, 5, 3, lane, row, cx, cy, rx / 0.465f, laneEnabled ? 0.0f : 0.85f);
+    return true;
+}
