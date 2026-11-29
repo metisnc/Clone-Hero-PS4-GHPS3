@@ -12,10 +12,11 @@ Tested on a **PS4 Pro, firmware 13.52, GoldHEN**, with a **Guitar Hero: Warriors
 
 | Tag | Contents |
 |---|---|
-| **`v2.0`** | **Studio** interface: full visual redesign (home, song list, settings, gameplay screen, pause, results, stores, animated backgrounds, Guide). |
+| **`v2.5`** | **Game themes** (Guitar Hero I, II, III, Rock Band 2, per element, with each game's original layout), HD notes and highway, steady 60 fps, new logo and icon, redesigned settings. Notes (French): [docs/BILAN-2.5.md](docs/BILAN-2.5.md). |
+| `v2.0` | **Studio** interface: full visual redesign (home, song list, settings, gameplay screen, pause, results, stores, animated backgrounds, Guide). |
 | `v1.0` | PS3 guitar, calibration, French translation and guitar-driven menus, with the original interface. |
 
-Both versions are frozen by their tag; `main` follows the latest one. The `.pkg` is attached to each [release](../../releases).
+Each version is frozen by their tag; `main` follows the latest one. The `.pkg` is attached to each [release](../../releases).
 
 ---
 
@@ -47,8 +48,14 @@ Both versions are frozen by their tag; `main` follows the latest one. The `.pkg`
 - HOPO fixes (MIDI threshold) and lenient strumming after an automatically played HOPO.
 
 ### English and French
-- Language chosen in **Settings → Themes → Langue / Language**, saved in `settings.ini`.
+- Language chosen in **Settings → Game → Interface language**, saved in `settings.ini`.
 - Accented fonts generated at build time; dictionary-based translation tested in CI (`tools/lang_test.cpp`).
+
+### Game themes (v2.5)
+- **Settings → Themes** tab: 4 inspired themes (**Guitar Hero I**, **II**, **III** and **Rock Band 2**) on top of the built-in **Studio** look, applied as a whole or element by element (notes, frets, highway, meters, multiplier, hit effect, sustain tails, sounds, stage background, score and stars).
+- Each theme follows the **layout of its original game** (score, rock meter, Star Power lamps).
+- Images upscaled with AI and prepared at load time; background loading; a screen-shaped mini-game preview.
+- Themes ship separately in the release (`clone-hero-ps4-themes-v2.5.zip`), to copy into `/data/GH/themes/`.
 
 ### Studio interface (v2.0)
 - Sober graphite palette, a single accent color (taken from the chosen theme), borderless rows.
@@ -64,6 +71,7 @@ Both versions are frozen by their tag; `main` follows the latest one. The `.pkg`
 2. Install it with GoldHEN's *Package Installer*.
 3. To update: uninstall the previous version, then install the new one. Songs, backgrounds and settings in `/data/GH/` are kept.
 4. On first launch, run the **guided calibration** in Settings → Audio.
+5. **Themes (optional)**: unzip `clone-hero-ps4-themes-v2.5.zip` and copy its `GH/themes/` folder to `/data/GH/themes/` (GoldHEN FTP, port `2121`).
 
 ---
 
@@ -88,6 +96,7 @@ Both versions are frozen by their tag; `main` follows the latest one. The `.pkg`
 |---|---|
 | `/data/GH/settings.ini` | Settings (language, calibration, tolerance, theme, layout…) |
 | `/data/GH/guitar.ini` | Optional: overrides the guitar decoding (other dongle models) |
+| `/data/GH/themes/<theme>/` | Game themes: images, sounds, stages, and `hud/` (score, stars, layout) |
 | `/data/GH/input_log.txt` | Input log of the last song played (timing diagnostics) |
 
 ---
@@ -120,5 +129,7 @@ gh run download <run-id> -n clone-hero-ps4-<commit-sha> -D dist/
 
 - Original engine and PS4 port: **[rieuxmin/Clone-Hero-PS4](https://github.com/rieuxmin/Clone-Hero-PS4)** (based on release 1.63).
 - Song formats and stores: the Clone Hero community, [Chorus Encore](https://enchor.us), [Rhythmverse](https://rhythmverse.co).
+
+- Themes: unofficial inspired themes, adapted from Clone Hero community packs. Guitar Hero and Rock Band are trademarks of their respective owners (Activision, Harmonix); this project is not affiliated with them.
 
 Licensed under the **GNU GPL v3.0** — see [LICENSE](LICENSE).

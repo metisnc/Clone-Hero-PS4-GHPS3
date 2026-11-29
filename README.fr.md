@@ -12,10 +12,11 @@ Testé sur **PS4 Pro, firmware 13.52, GoldHEN**, avec une guitare **Guitar Hero:
 
 | Tag | Contenu |
 |---|---|
-| **`v2.0`** | Interface **Studio** : refonte graphique complète (accueil, liste des morceaux, réglages, écran de jeu, pause, résultats, boutiques, fonds animés, Guide). |
+| **`v2.5`** | **Thèmes de jeu** (Guitar Hero I, II, III, Rock Band 2, élément par élément, disposition d'origine de chaque jeu), rendu HD des notes et de la piste, 60 images/s stables, nouveau logo et nouvelle icône, réglages repensés. Notes : [docs/BILAN-2.5.md](docs/BILAN-2.5.md). |
+| `v2.0` | Interface **Studio** : refonte graphique complète (accueil, liste des morceaux, réglages, écran de jeu, pause, résultats, boutiques, fonds animés, Guide). |
 | `v1.0` | Guitare PS3, calibrage, traduction française et menus pilotables à la guitare, avec l'interface d'origine. |
 
-Les deux versions sont figées par leur tag ; `main` suit la dernière. Le `.pkg` est joint à chaque [release](../../releases).
+Chaque version est figée par leur tag ; `main` suit la dernière. Le `.pkg` est joint à chaque [release](../../releases).
 
 ---
 
@@ -47,8 +48,14 @@ Les deux versions sont figées par leur tag ; `main` suit la dernière. Le `.pkg
 - Correction des HOPO (seuil MIDI) et du gratté après une HOPO jouée automatiquement.
 
 ### Français et anglais
-- Langue choisie dans **Réglages → Thèmes → Langue / Language**, sauvegardée dans `settings.ini`.
+- Langue choisie dans **Réglages → Jeu → Langue de l'interface**, sauvegardée dans `settings.ini`.
 - Polices avec accents générées à la compilation ; traduction par dictionnaire testée en CI (`tools/lang_test.cpp`).
+
+### Thèmes de jeu (v2.5)
+- Onglet **Réglages → Thèmes** : 4 thèmes d'inspiration (**Guitar Hero I**, **II**, **III** et **Rock Band 2**) en plus du rendu **Studio**, appliqués en entier ou élément par élément (notes, boutons, piste, jauges, multiplicateur, hit effect, traînées, sons, décor de scène, score et étoiles).
+- Chaque thème reprend la **disposition de son jeu d'origine** (score, jauge de rock, lampes Star Power).
+- Images agrandies par IA et préparées au chargement ; chargement en arrière-plan ; mini-partie d'aperçu au format de l'écran.
+- Les thèmes sont fournis à part dans la release (`clone-hero-ps4-themes-v2.5.zip`), à copier dans `/data/GH/themes/`.
 
 ### Interface Studio (v2.0)
 - Palette graphite sobre, une seule couleur d'accent (celle du thème choisi), lignes sans bordure.
@@ -64,6 +71,7 @@ Les deux versions sont figées par leur tag ; `main` suit la dernière. Le `.pkg
 2. L'installer avec le *Package Installer* de GoldHEN.
 3. Pour mettre à jour : désinstaller l'ancienne version puis installer la nouvelle. Les morceaux, fonds et réglages de `/data/GH/` sont conservés.
 4. Au premier lancement, faire le **calibrage guidé** dans Réglages → Audio.
+5. **Thèmes (facultatif)** : décompresser `clone-hero-ps4-themes-v2.5.zip` et copier son dossier `GH/themes/` dans `/data/GH/themes/` (FTP de GoldHEN, port `2121`).
 
 ---
 
@@ -88,6 +96,7 @@ Les deux versions sont figées par leur tag ; `main` suit la dernière. Le `.pkg
 |---|---|
 | `/data/GH/settings.ini` | Réglages (langue, calibrage, tolérance, thème, affichage…) |
 | `/data/GH/guitar.ini` | Facultatif : surcharge du décodage de la guitare (autre modèle de dongle) |
+| `/data/GH/themes/<thème>/` | Thèmes de jeu : images, sons, décors, et `hud/` (score, étoiles, disposition) |
 | `/data/GH/input_log.txt` | Journal des frappes de la dernière partie (diagnostic du timing) |
 
 ---
@@ -120,5 +129,7 @@ gh run download <id-du-run> -n clone-hero-ps4-<sha-du-commit> -D dist/
 
 - Moteur et portage PS4 d'origine : **[rieuxmin/Clone-Hero-PS4](https://github.com/rieuxmin/Clone-Hero-PS4)** (base : release 1.63).
 - Formats de morceaux et boutiques : communauté Clone Hero, [Chorus Encore](https://enchor.us), [Rhythmverse](https://rhythmverse.co).
+
+- Thèmes : thèmes non officiels d'inspiration, adaptés de packs de la communauté Clone Hero. Guitar Hero et Rock Band sont des marques de leurs propriétaires respectifs (Activision, Harmonix) ; ce projet n'a aucun lien avec eux.
 
 Projet sous licence **GNU GPL v3.0** — voir [LICENSE](LICENSE).

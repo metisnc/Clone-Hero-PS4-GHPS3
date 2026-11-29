@@ -1,95 +1,101 @@
-# Bilan de la 2.5 (branche `dev-2.5`)
+# Clone Hero PS4 — Guitar Edition v2.5
 
-Tour complet du code fait la nuit du 28 au 29 novembre 2026 : 3 audits (performances, bugs et robustesse, interface et dépôt), puis les corrections jugées sûres. Chaque lot a été compilé en CI (tests de traduction compris). **Rien n'a encore été testé sur la PS4.**
+Version testée sur **PS4 Pro, firmware 13.52, GoldHEN**, avec une guitare **Guitar Hero: Warriors of Rock PS3**.
 
-`main` et la release `v2.0` ne sont pas touchées. Le pkg de test s'appelle `hero_v2.50.pkg`.
+Fichiers de la release :
+- `clone-hero-ps4-gh-v2.5.pkg` : le jeu ;
+- `clone-hero-ps4-themes-v2.5.zip` : les 4 thèmes de jeu (facultatif, à copier sur la PS4).
 
 ---
 
-## Ce qui change
+## Nouveautés
+
+### Thèmes de jeu
+- **Nouvel onglet Réglages → Thèmes**, avec 4 thèmes d'inspiration : **Guitar Hero I**, **Guitar Hero II**, **Guitar Hero III** et **Rock Band 2**, en plus du rendu **Studio** du jeu.
+- **Un thème complet ou élément par élément** : notes, boutons de frettes, rails / cordes / mesures, jauge de rock, Star Power, multiplicateur, hit effect, traînées des notes tenues, sons, décor de scène, score et étoiles. On peut mélanger les thèmes ; la ligne « Thème de jeu » affiche « Personnalisé » dès qu'un élément diffère.
+- **Disposition d'origine de chaque jeu** :
+  - GH I et II : panneau de score en bas à gauche, avec le multiplicateur dans sa fenêtre et l'arc de points de progression ; jauge de rock en bas à droite.
+  - GH III : score et multiplicateur dans le boîtier « ampli » en bas à gauche ; jauge de rock en bas à droite, avec les 6 lampes de Star Power posées dessus.
+  - Rock Band 2 : score en haut à droite, étoiles en dessous.
+- **Score et étoiles du thème** : chiffres tirés des polices de chaque thème, 5 étoiles qui se remplissent pendant le morceau (dorées à partir de 6), compteur de série.
+- **Décors de scène** : une image de scène du thème, tirée au hasard à chaque morceau, à la place de la vidéo de fond.
+- **Sons** : son de note ratée et d'activation de la Star Power, volumes adoucis.
+- **Hit effect** : flammes ou lueur du thème. En Studio, une lueur de la couleur de la note, qui reste dans le bouton, et un effet sur les notes tenues.
+- **Images agrandies par IA** (Real-ESRGAN, x2) et préparées à leur taille exacte au chargement, pour un rendu net en 1080p.
+- **Chargement en arrière-plan** : changer de thème dans les réglages ne fige plus l'écran ; les 2 derniers thèmes quittés restent en mémoire.
+- **Aperçu animé** : une mini-partie au format de l'écran montre tous les choix aux mêmes places qu'en jeu ; en dessous, une explication et un gros plan animé de la ligne sélectionnée.
+
+### Rendu en jeu
+- **Notes** : dessinées en 3 fois la résolution puis réduites, placées à leur position exacte.
+- **HOPO** : centre de la couleur de la frette dans un épais anneau blanc, bien distinct d'une note à gratter.
+- **Notes Star Power** : ailes en étoile calculées exactement.
+- **Boutons de frettes** : dessinés en 4 fois la résolution ; le bouton appuyé est redessiné sans escaliers.
+- **Piste** : rails, cordes, séparations et traînées lissés ; texture de piste interpolée ; barres de mesure qui glissent au lieu de sauter d'un pixel.
+- **Jauges latérales** en capsules lisses ; la série s'affiche en anneau autour du multiplicateur.
+- **Bouton allumé après une note réussie** (option, onglet Thèmes).
 
 ### Fluidité
-- **Réglages** : la liste des vidéos de fond était relue sur le disque à chaque image (jusqu'à 12 fois par image avec la liste déroulante ouverte, en ouvrant chaque MP4). Elle est maintenant gardée en mémoire et rafraîchie après une suppression, un téléchargement, un changement de source ou toutes les 2 s.
-- **Toutes les pages Studio** : les rectangles arrondis ne calculent plus l'anticrénelage que dans les coins (rendu identique), et le fond de page se fait en une seule passe au lieu de deux.
-- **Liste des morceaux** : la pochette n'est décodée qu'une fois la sélection posée quelques images. Le défilement rapide ne saccade plus à chaque morceau survolé.
-- **Boutiques** : les listes de morceaux ne sont plus recopiées avec des centaines d'allocations à chaque image.
-- **En jeu** : le journal des frappes n'écrit plus sur le disque à chaque coup de médiator. Il est écrit en pause et à la fin du morceau.
+- **60 images/s stables** : triple tampon d'affichage, sprites et images de thème préparés pendant l'écran de chargement, paroles mises en cache (environ 6,5 ms par image avec un thème complet).
+- **Paroles masquées par défaut** (option dans l'onglet Pistes).
+- **Réglages** : la liste des vidéos de fond n'est plus relue sur le disque à chaque image.
+- **Liste des morceaux** : la pochette n'est décodée qu'une fois la sélection posée ; le défilement rapide ne saccade plus.
+- **Boutiques** : les listes ne sont plus recopiées à chaque image.
+- **En jeu** : le journal des frappes n'écrit plus sur le disque à chaque coup de médiator.
 
-### Bugs corrigés
-- **Suppression groupée** : les morceaux cochés étaient retenus par leur position dans la liste. Après un tri, une actualisation ou un téléchargement, « Supprimer les morceaux cochés » pouvait effacer **d'autres dossiers**. Chaque case cochée est maintenant liée au morceau lui-même.
-- **Morceau sélectionné** : après un téléchargement, la liste était rechargée même en pause ou sur les résultats. « Rejouer » pouvait alors lancer un autre morceau. Ce n'est plus le cas, et la sélection est retrouvée après le rechargement.
-- **Pause avec une frette tenue** : mettre en pause en tenant la frette verte ou rouge relançait aussitôt le morceau. Un bouton déjà tenu au changement d'écran est maintenant ignoré.
-- **Calibrage** : un appui sur la frette verte comptait comme un coup de médiator, et les coups très rapides pouvaient être perdus. Le calibrage utilise maintenant les coups comptés par le dongle.
-- **Passer l'intro** : l'aide affichait la frette orange, mais seule la touche R1 de la manette marchait. La frette orange fonctionne maintenant, seulement quand l'invite est affichée.
-- **Section d'entraînement / passer l'intro** : l'image juste après un saut pouvait marquer des notes comme ratées.
-- **Transparence de la piste** : revenir en opaque remplaçait la piste choisie (par exemple ta piste perso) par la piste n°1.
-- **`guitar.ini`** : les valeurs sont bornées (un index négatif lisait hors du rapport USB), et le fichier est lu avant `settings.ini`, pour que le calibrage de l'inclinaison fait dans le jeu ne soit plus écrasé au démarrage.
-- **Boutiques** :
-  - un téléchargement coupé n'est plus installé comme complet ;
-  - un double appui ne lance plus 2 téléchargements du même morceau ;
-  - Rhythmverse n'installe plus un autre morceau de l'artiste, ni une partition générée au hasard, quand le morceau demandé est introuvable : un message d'erreur s'affiche à la place.
-- **Fonds animés** : le fond téléchargé est appliqué par le thread principal (avant, écriture concurrente risquée), et le cache des aperçus est limité (avant, la mémoire grossissait sans fin en parcourant les pages).
-- **Clavier Rhythmverse** : mauvaise colonne en passant de la dernière ligne à la première.
+### Interface
+- **Nouveau logo** dans le jeu et nouvelle **icône** sur l'écran d'accueil de la PS4, avec « PS4 GUITAR EDITION » centré dessous.
+- **Accueil simplifié** : 4 entrées et un sous-menu **Boutiques** (Enchor.us, Rhythmverse, fonds animés).
+- **Réglages** : de vraies commandes à la place des « < > » (interrupteurs, sélecteurs), valeurs traduites et sans majuscules partout.
+- **Direction artistique figée** sur le préréglage « Guitar Hero III Inferno » ; l'ancien onglet des couleurs d'interface est retiré.
+- **Onglets** : Vidéos, Pistes, Thèmes, Audio, Jeu, Guide. La langue est maintenant dans l'onglet **Jeu**.
+- **Visionneuse vidéo** et **liste déroulante des fonds** en style Studio.
+- Les **titres, artistes, albums, dossiers et sections** ne passent plus par la traduction ; **environ 60 messages traduits** en plus.
 
 ### Jeu
-- **HOPO dans les `.chart`** : les morceaux au format `.chart` (une grande partie des morceaux Enchor) n'avaient **aucune** HOPO. Ils suivent maintenant la même règle que les `.mid` (65/192 de temps), avec les marqueurs forcés (`N 5`) et tap (`N 6`).
-- **Menu pause à la guitare** : les frettes bleue et orange règlent les valeurs (décalages, section, difficulté…), puisque la guitare n'a pas de gauche / droite.
-- **Écran de chargement** au lancement d'un morceau, au lieu d'un écran figé.
-
-### Rendu en jeu (29 novembre, matin, vérifié sur la PS4)
-- **Notes** : dessinées en 3 fois la résolution puis réduites, placées à leur position exacte (défilement plus fluide).
-- **HOPO** : centre de la couleur de la frette dans un épais anneau blanc, bien distinct d'une note à gratter.
-- **Notes Star Power** : ailes en étoile calculées exactement (avant : petite grille agrandie en escalier).
-- **Boutons de frettes** : dessinés en 4 fois la résolution ; le bouton appuyé est redessiné en tranches d'ellipses (plus d'ondulations ni d'encoches).
-- **Piste** : bords des rails, cordes, séparations, cordes tenues et traînées des notes tenues lissés ; texture de piste interpolée ; barres de mesure qui glissent au lieu de sauter d'un pixel ; barre de frappe en tube chromé.
-- **Jauges latérales** (rock, Star Power) : capsules lisses le long des rails. La série s'affiche en anneau autour du multiplicateur (fin de l'échelle de cases grises en escalier).
-- **Multiplicateur** : « x2 » en police lissée, centré.
-- Tous les sprites sont préparés pendant l'écran de chargement : le premier morceau après le démarrage charge 1 à 2 s de plus, rien en jeu.
-
-### Pause et confort
 - **Décompte 3-2-1** à la reprise après la pause (OPTIONS relance tout de suite).
-- **« Passer l'intro »** : ni invite ni saut tant qu'une note longue est tenue.
+- **HOPO dans les `.chart`** : les morceaux `.chart` (une grande partie des morceaux Enchor) n'avaient aucune HOPO. Ils suivent maintenant la même règle que les `.mid`, avec les marqueurs forcés et tap.
+- **Menu pause à la guitare** : les frettes bleue et orange règlent les valeurs.
+- **« Passer l'intro »** à la frette orange, et ni invite ni saut tant qu'une note longue est tenue.
+- **Écran de chargement** au lancement d'un morceau.
 
-### Interface et traduction
-- **Visionneuse vidéo** et **liste déroulante des fonds** en style Studio.
-- Les **titres, artistes, albums, dossiers et sections** ne passent plus par la traduction. Avant, un morceau intitulé « Easy » ou « Replay » s'affichait en français.
-- **Environ 60 messages traduits** : boutiques Enchor.us et Rhythmverse, erreurs de téléchargement, catégories et résolutions des fonds animés.
-- **Messages qui décrivaient des commandes fausses** : « Hold [OPTIONS] », « [L2] Res », « [R2] Cat ».
+### Bugs corrigés
+- **Suppression groupée** : après un tri ou une actualisation, « Supprimer les morceaux cochés » pouvait effacer d'autres dossiers. Chaque case cochée est maintenant liée au morceau lui-même.
+- **« Rejouer »** pouvait lancer un autre morceau après un téléchargement.
+- **Pause avec une frette tenue** : le morceau reprenait aussitôt.
+- **Calibrage** : la frette verte comptait comme un coup de médiator ; les coups rapides pouvaient être perdus.
+- **Transparence de la piste** : revenir en opaque remplaçait la piste choisie par la piste n°1.
+- **`guitar.ini`** : valeurs bornées, et lu avant `settings.ini` pour ne plus écraser le calibrage de l'inclinaison.
+- **Boutiques** : un téléchargement coupé n'est plus installé comme complet ; plus de double téléchargement ; Rhythmverse n'installe plus un autre morceau quand celui demandé est introuvable.
+- **Fonds animés** : application du fond sans écriture concurrente ; mémoire des aperçus limitée.
 
 ### Dépôt
-- **Supprimés** : `fix_ps4.py`, `patch_ps4.py` et `restore.py`, qui écrasaient le code du jeu avec d'anciennes versions si on les lançait ; les scripts de publication de l'auteur original (`push_to_github.sh`, `upload_to_github.py`, `update_and_build.sh`) ; `package.gp4`, inutilisé.
-- **Rangés** : les scripts utiles dans `tools/scripts/`, les notes de version de l'auteur original dans `docs/upstream/`.
-- **`.gitignore`** complété, et **version passée à 2.50** (pkg `hero_v2.50.pkg`, affichage « BUILD v2.50 »).
+- Scripts dangereux ou inutiles supprimés (`fix_ps4.py`, `patch_ps4.py`, `restore.py`, anciens scripts de publication, `package.gp4`).
+- Scripts utiles rangés dans `tools/scripts/`, notes de l'auteur original dans `docs/upstream/`.
+- CI : téléchargement d'OpenSSL 1.1 depuis plusieurs miroirs, avec nouvelles tentatives.
 
 ---
 
-## À tester sur la PS4
+## Installation
 
-1. **Réglages, onglet Vidéos** : la liste déroulante et la visionneuse (nouveau style), la suppression d'une vidéo, la fluidité générale des réglages.
-2. **Liste des morceaux** : défilement rapide en maintenant le médiator (pochettes), cocher 2-3 morceaux, trier, puis vérifier que ce sont bien les mêmes morceaux qui restent cochés. Inutile de supprimer pour tester.
-3. **Un morceau `.chart` (Enchor)** : présence de HOPO sur les enchaînements rapides, sans excès.
-4. **Pause** :
-   - mettre en pause en tenant une frette : le morceau ne doit pas reprendre tout seul ;
-   - régler le décalage vidéo avec les frettes bleue et orange.
-5. **Passer l'intro** à la frette orange.
-6. **Calibrage guidé** : refaire les 2 étapes, le résultat doit être proche de tes réglages actuels.
-7. **Boutiques** : un téléchargement Enchor et un Rhythmverse.
-8. **Fonds animés** : télécharger un fond et l'appliquer.
-9. **Piste** : passer en transparente puis revenir en opaque, ta piste perso doit revenir.
+1. Installer `clone-hero-ps4-gh-v2.5.pkg` avec le *Package Installer* de GoldHEN. Les morceaux et réglages de `/data/GH/` sont conservés.
+2. **Thèmes (facultatif)** : décompresser `clone-hero-ps4-themes-v2.5.zip` et copier son dossier `GH/themes/` dans `/data/GH/themes/` sur la PS4 (FTP de GoldHEN, port `2121`). Les thèmes apparaissent dans Réglages → Thèmes.
 
 ---
 
-## Repéré mais pas fait (à décider ou à tester avant)
+## Pistes pour la suite
 
-| Sujet | Pourquoi pas cette nuit |
+| Sujet | Remarque |
 |---|---|
-| **Priorité du thread audio** : la demande actuelle (`SCHED_FIFO` 90) est probablement refusée par la PS4 | Effet à mesurer sur la console (latence des frappes). |
-| **Horodatage précis des coups de médiator** (au moment du rapport USB plutôt qu'à la boucle audio suivante, jusqu'à ~10 ms d'écart) | Changerait légèrement le calibrage : à tester. |
-| **Saut dans un `.opus`** (passer l'intro, section) : décode depuis le début dans le thread audio, petite coupure possible | Plus lourd à faire proprement. |
-| **Mode grille** de la liste des morceaux, encore dans l'ancien style | Le refaire ou le retirer : à toi de choisir. |
-| **Lignes de réglage factices** : « Vitesse des notes » (fixe), « Applaudissements » (toujours actifs) | Les retirer ou les rendre fonctionnelles. |
-| **Assistant de calibrage** : consignes en majuscules avec des touches de manette (« [O] CANCEL ») | Passage en aides Studio à faire. |
-| **Réglages à curseur** (teinte, décalages, remappage) : ne se règlent qu'avec gauche / droite | À la guitare, il faudrait les frettes jaune / verte en −/+. |
-| **Code mort** : anciens dessins remplacés par Studio (roue de la liste, logo, cartes) et environ 168 entrées de dictionnaire inutilisées | Nettoyage sans effet visible, à faire en petits lots. |
-| **CI** : mettre en cache les bibliothèques compilées (opus, openh264…) | Gagnerait plusieurs minutes par compilation. |
-| **Identifiant du pkg** identique à celui de l'auteur original | Le fork s'installe par-dessus l'original : à changer seulement si tu veux les deux. |
+| **Priorité du thread audio** (`SCHED_FIFO` 90), probablement refusée par la PS4 | Effet à mesurer sur la latence des frappes. |
+| **Horodatage des coups de médiator** au moment du rapport USB | Changerait légèrement le calibrage. |
+| **Saut dans un `.opus`** (passer l'intro, section) : petite coupure possible | Plus lourd à faire proprement. |
+| **Mode grille** de la liste des morceaux, encore dans l'ancien style | À refaire ou à retirer. |
+| **Lignes de réglage factices** (« Vitesse des notes », « Applaudissements ») | À retirer ou à rendre fonctionnelles. |
+| **Assistant de calibrage** encore avec des consignes en majuscules | Passage en aides Studio à faire. |
+| **Portage PS5** (13.60, via kstuff) | Test du pkg PS4 prévu. |
+
+---
+
+## Thèmes : mentions
+
+Les 4 thèmes sont des thèmes non officiels d'inspiration, adaptés de packs de la communauté Clone Hero puis retravaillés (agrandissement IA, score et étoiles, disposition d'origine). Guitar Hero et Rock Band sont des marques de leurs propriétaires respectifs (Activision, Harmonix) ; ce projet n'a aucun lien avec eux.
