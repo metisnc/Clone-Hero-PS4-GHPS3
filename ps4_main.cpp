@@ -75,7 +75,8 @@ static const double LEAD = 2.0;
 // ---------------------------------------------------------------- Video & 1080p60 Fast Cached Rasterizer
 static int g_video;
 static OrbisKernelEqueue g_flipQ;
-static uint32_t* g_fb[2] = {nullptr, nullptr};
+static const int NUM_VIDEO_BUFFERS = 3;   // 3 images : on calcule la suivante pendant que l'ecran affiche la precedente
+static uint32_t* g_fb[NUM_VIDEO_BUFFERS] = {nullptr, nullptr, nullptr};
 // Fast CPU L1/L2-cached backbuffer & pre-baked 1080p stage templates (0=Normal, 1=StarPower, 2=Overstrum)
 // Drawing into CPU-cached RAM avoids expensive uncached GPU memory reads during alpha blending!
 static uint32_t* g_workFb = nullptr;
@@ -88,12 +89,11 @@ static bool videoInit() {
     if (sceKernelCreateEqueue(&g_flipQ, "hero flip queue") < 0) return false;
     sceVideoOutAddFlipEvent(g_flipQ, g_video, 0);
     size_t fbBytes = (size_t)W * H * 4;
-    size_t total = ((2 * fbBytes + 0x1FFFFF) / 0x200000) * 0x200000;
+    size_t total = ((NUM_VIDEO_BUFFERS * fbBytes + 0x1FFFFF) / 0x200000) * 0x200000;
     off_t off = 0; void* mem = nullptr;
     if (sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), total, 0x200000, 3, &off) < 0) return false;
     if (sceKernelMapDirectMemory(&mem, total, 0x33, 0, off, 0x200000) < 0) return false;
-    g_fb[0] = (uint32_t*)mem;
-    g_fb[1] = (uint32_t*)((char*)mem + fbBytes);
+    for (int i = 0; i < NUM_VIDEO_BUFFERS; i++) g_fb[i] = (uint32_t*)((char*)mem + i * fbBytes);
 
     // Allocate CPU-cached working backbuffer & 3 static stage caches via DirectMemory/mmap (saves 33.2MB of libc heap!)
     g_workFb = Mp4VideoPlayer::allocFrame1080p();
@@ -107,12 +107,11 @@ static bool videoInit() {
     // (tilingMode 0 causes a scrambled 'graphics mess' artifact on scanout)
     // 0x80000000 = ORBIS_VIDEO_OUT_PIXEL_FORMAT_A8R8G8B8_SRGB, 1 = TILED, 0 = 16:9
     sceVideoOutSetBufferAttribute(&attr, 0x80000000, 1, 0, W, H, W);
-    if (sceVideoOutRegisterBuffers(g_video, 0, (void**)g_fb, 2, &attr) != 0) return false;
+    if (sceVideoOutRegisterBuffers(g_video, 0, (void**)g_fb, NUM_VIDEO_BUFFERS, &attr) != 0) return false;
     sceVideoOutSetFlipRate(g_video, 0); // 0 = Full 60 Hz VSync
 
     // Clear framebuffers to solid black
-    memset(g_fb[0], 0, fbBytes);
-    memset(g_fb[1], 0, fbBytes);
+    for (int i = 0; i < NUM_VIDEO_BUFFERS; i++) memset(g_fb[i], 0, fbBytes);
     memset(g_workFb, 0, fbBytes);
     return true;
 }
@@ -149,22 +148,22 @@ static void flip() {
             }
         }
     }
-    // Single burst write from CPU-cached RAM to Write-Combined GPU memory
+    // L'image g_cur a ete affichee il y a 3 images ; elle est libre des que l'image g_frameId - 2 est a l'ecran
+    // (au plus 2 images en file : celle affichee et celle en attente). On n'attend que dans ce cas.
+    if (g_frameId > 2) {
+        for (int guard = 0; guard < 8; guard++) {
+            OrbisVideoOutFlipStatus st;
+            if (sceVideoOutGetFlipStatus(g_video, &st) == 0 && (int64_t)st.flipArg >= (int64_t)g_frameId - 2) break;
+            OrbisKernelEvent evt; int cnt = 0;
+            unsigned int timeoutUs = 25000;
+            if (sceKernelWaitEqueue(g_flipQ, &evt, 1, &cnt, &timeoutUs) != 0) break;   // evenement perdu : on continue
+        }
+    }
+    // Copie d'un bloc de la memoire CPU vers la memoire video (write-combined), puis affichage au prochain rafraichissement
     memcpy(g_fb[g_cur], g_workFb, (size_t)W * H * 4);
     asm volatile("sfence" ::: "memory"); // Flush CPU Write-Combining write buffers to GDDR5
     sceVideoOutSubmitFlip(g_video, g_cur, ORBIS_VIDEO_OUT_FLIP_VSYNC, g_frameId);
-    for (;;) {
-        OrbisVideoOutFlipStatus st;
-        sceVideoOutGetFlipStatus(g_video, &st);
-        if (st.flipArg == g_frameId) break;
-        OrbisKernelEvent evt; int cnt = 0;
-        unsigned int timeoutUs = 25000; // 25ms timeout pointer
-        if (sceKernelWaitEqueue(g_flipQ, &evt, 1, &cnt, &timeoutUs) != 0) {
-            if (sceVideoOutGetFlipStatus(g_video, &st) == 0 && st.flipArg >= g_frameId) break;
-            break; // Safe timeout fallback if hardware drops event
-        }
-    }
-    g_frameId++; g_cur ^= 1;
+    g_frameId++; g_cur = (g_cur + 1) % NUM_VIDEO_BUFFERS;
     {
         uint64_t t = perfNowUs();
         if (g_perfLastEndUs) {
