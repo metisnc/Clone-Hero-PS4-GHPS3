@@ -136,7 +136,7 @@ static std::string g_mlwSearchQuery = "";
 static int  g_mlwSearchPage = 1;
 static int  g_mlwTotalPages = 434;
 static int  g_mlwTotalResults = 12135;
-static char g_mlwStatusBanner[256] = "MYLIVEWALLPAPERS.COM (12,135+ Wallpapers): [X] Get / Apply  [SQUARE] Search  [L1/R1] Page  [L2] Res  [R2] Cat";
+static char g_mlwStatusBanner[256] = "Choose a wallpaper, then press X to download it.";
 static std::atomic<bool> g_mlwNeedsBgRefresh{false};
 static pthread_mutex_t g_mlwPendingBgMutex = PTHREAD_MUTEX_INITIALIZER;
 static std::string g_mlwPendingBgPath; // fond telecharge a appliquer (lu par le thread principal)

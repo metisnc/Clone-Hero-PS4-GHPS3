@@ -38,3 +38,8 @@ tools/dongle_tester/build/
 
 # Polices generees par la CI (tools/gen_fonts.py)
 font_ui.h
+
+# Bibliotheques telechargees par build_pkg.sh
+bearssl-0.6/
+openh264-2.4.1/
+__pycache__/

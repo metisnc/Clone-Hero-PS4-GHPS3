@@ -590,7 +590,8 @@ static void drawStudioPause(uint32_t* fb, const Chart& chart, const Game& g, int
         sy += 80;
     }
 
-    const UiHint hints[] = { {'X', "Confirm"}, {'H', "Adjust"}, {'S', "Change background"}, {'P', "Resume"} };
+    // A la guitare, les reglages se font aux frettes bleue / orange (L1 / R1)
+    const UiHint hints[] = { {'X', "Confirm"}, {g_hdGuitarHints ? 'L' : 'H', "Adjust"}, {'S', "Change background"}, {'P', "Resume"} };
     uiHintBar(fb, x + 48, y + h - 74, hints, 4);
 }
 

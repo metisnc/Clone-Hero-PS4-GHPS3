@@ -1458,7 +1458,7 @@ static void* bridgeDownloadThreadFunc(void* arg) {
     if (isBridgeSongInstalledOnDisk(item)) {
         pthread_mutex_lock(&g_bridgeMutex);
         snprintf(g_bridgeStatusBanner, sizeof(g_bridgeStatusBanner),
-                 "ALREADY INSTALLED IN /DATA/GH! (Delete in Tracklist [OPTIONS] to reinstall)");
+                 "Already in your library. To reinstall it, delete it from the song menu first.");
         pthread_mutex_unlock(&g_bridgeMutex);
         refreshBridgeInstalledFlags();
         g_bridgeIsDownloading = false;
@@ -1653,7 +1653,7 @@ static void startBridgeAsyncDownload(BridgeSongItem& item) {
         refreshBridgeInstalledFlags();
         pthread_mutex_lock(&g_bridgeMutex);
         snprintf(g_bridgeStatusBanner, sizeof(g_bridgeStatusBanner),
-                 "ALREADY INSTALLED IN LIBRARY! (Hold [OPTIONS] in Tracklist to delete & reinstall)");
+                 "Already in your library. To reinstall it, delete it from the song menu first.");
         pthread_mutex_unlock(&g_bridgeMutex);
         return;
     }

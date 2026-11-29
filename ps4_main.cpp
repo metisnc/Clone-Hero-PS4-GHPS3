@@ -8926,7 +8926,9 @@ int main() {
                     t++;
                 }
                 g_tail.store(t);
-                g.update(now, held, g_tapMode.load(), whammyAmt);
+                // Saut en cours (section d entrainement, passer l intro) : l audio n a pas encore bouge, on
+                // ne juge pas cette image sinon les notes entre la cible et l ancien temps seraient ratees
+                if (g_seekRequestFrame.load() == -999999999LL) g.update(now, held, g_tapMode.load(), whammyAmt);
                 // Resultats du jugement (touche / ratee / coup dans le vide) -> journal
                 for (const Game::LogEv& le : g.logEvents) {
                     char mb[8], hb[8];
@@ -8989,6 +8991,9 @@ int main() {
             } else {
                 int stickY = g_stickYDelta.exchange(0);
                 int stickX = g_stickXDelta.exchange(0);
+                // Guitare : frettes bleue / orange (L1 / R1) = moins / plus sur les reglages de la pause
+                if (pressed & ORBIS_PAD_BUTTON_L1) pressed |= ORBIS_PAD_BUTTON_LEFT;
+                if (pressed & ORBIS_PAD_BUTTON_R1) pressed |= ORBIS_PAD_BUTTON_RIGHT;
 
                 if ((pressed & ORBIS_PAD_BUTTON_UP) || stickY < 0)   pauseCursor = (pauseCursor - 1 + numPauseItems) % numPauseItems;
                 if ((pressed & ORBIS_PAD_BUTTON_DOWN) || stickY > 0) pauseCursor = (pauseCursor + 1) % numPauseItems;
