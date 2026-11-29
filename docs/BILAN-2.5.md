@@ -11,12 +11,12 @@ Fichiers de la release :
 ## Nouveautés
 
 ### Thèmes de jeu
-- **Nouvel onglet Réglages → Thèmes**, avec 4 thèmes d'inspiration : **Guitar Hero I**, **Guitar Hero II**, **Guitar Hero III** et **Rock Band 2**, en plus du rendu **Studio** du jeu.
+- **Nouvel onglet Réglages → Thèmes**, avec 4 thèmes inspirés des meilleurs jeux de rythme, en plus du rendu **Studio** du jeu.
 - **Un thème complet ou élément par élément** : notes, boutons de frettes, rails / cordes / mesures, jauge de rock, Star Power, multiplicateur, hit effect, traînées des notes tenues, sons, décor de scène, score et étoiles. On peut mélanger les thèmes ; la ligne « Thème de jeu » affiche « Personnalisé » dès qu'un élément diffère.
-- **Disposition d'origine de chaque jeu** :
-  - GH I et II : panneau de score en bas à gauche, avec le multiplicateur dans sa fenêtre et l'arc de points de progression ; jauge de rock en bas à droite.
-  - GH III : score et multiplicateur dans le boîtier « ampli » en bas à gauche ; jauge de rock en bas à droite, avec les 6 lampes de Star Power posées dessus.
-  - Rock Band 2 : score en haut à droite, étoiles en dessous.
+- **Une disposition propre à chaque thème** :
+  - panneau de score en bas à gauche, avec le multiplicateur dans sa fenêtre et l'arc de points de progression, jauge de rock en bas à droite ;
+  - score et multiplicateur dans un boîtier « ampli » en bas à gauche, jauge de rock en bas à droite avec les 6 lampes de Star Power posées dessus ;
+  - score en haut à droite, étoiles en dessous.
 - **Score et étoiles du thème** : chiffres tirés des polices de chaque thème, 5 étoiles qui se remplissent pendant le morceau (dorées à partir de 6), compteur de série.
 - **Décors de scène** : une image de scène du thème, tirée au hasard à chaque morceau, à la place de la vidéo de fond.
 - **Sons** : son de note ratée et d'activation de la Star Power, volumes adoucis.
@@ -46,7 +46,7 @@ Fichiers de la release :
 - **Nouveau logo** dans le jeu et nouvelle **icône** sur l'écran d'accueil de la PS4, avec « PS4 GUITAR EDITION » centré dessous.
 - **Accueil simplifié** : 4 entrées et un sous-menu **Boutiques** (Enchor.us, Rhythmverse, fonds animés).
 - **Réglages** : de vraies commandes à la place des « < > » (interrupteurs, sélecteurs), valeurs traduites et sans majuscules partout.
-- **Direction artistique figée** sur le préréglage « Guitar Hero III Inferno » ; l'ancien onglet des couleurs d'interface est retiré.
+- **Direction artistique figée** sur le préréglage « Inferno » ; l'ancien onglet des couleurs d'interface est retiré.
 - **Onglets** : Vidéos, Pistes, Thèmes, Audio, Jeu, Guide. La langue est maintenant dans l'onglet **Jeu**.
 - **Visionneuse vidéo** et **liste déroulante des fonds** en style Studio.
 - Les **titres, artistes, albums, dossiers et sections** ne passent plus par la traduction ; **environ 60 messages traduits** en plus.
@@ -93,9 +93,3 @@ Fichiers de la release :
 | **Lignes de réglage factices** (« Vitesse des notes », « Applaudissements ») | À retirer ou à rendre fonctionnelles. |
 | **Assistant de calibrage** encore avec des consignes en majuscules | Passage en aides Studio à faire. |
 | **Portage PS5** (13.60, via kstuff) | Test du pkg PS4 prévu. |
-
----
-
-## Thèmes : mentions
-
-Les 4 thèmes sont des thèmes non officiels d'inspiration, adaptés de packs de la communauté Clone Hero puis retravaillés (agrandissement IA, score et étoiles, disposition d'origine). Guitar Hero et Rock Band sont des marques de leurs propriétaires respectifs (Activision, Harmonix) ; ce projet n'a aucun lien avec eux.
