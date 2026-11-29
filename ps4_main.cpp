@@ -1437,270 +1437,70 @@ static void drawCloneHeroScoreBoxHUD(uint32_t* fb, const Game& g, const Chart& c
     //    Runs along the lower-left highway rail (y = 592 .. 884) with diamond-cut
     //    titanium end-caps, 12 illuminated chambers, laser scale ticks & dual-core plasma!
     // =========================================================================
-    const int railTopY = 592;
-    const int railBotY = 884;
-    const int railSpan = railBotY - railTopY;
-    double rockNorm = std::clamp((double)s_smoothRock / 100.0, 0.0, 1.0);
-    int rockFillTopY = railBotY - (int)(railSpan * rockNorm);
-
-    uint32_t rockBaseCol = (s_smoothRock < 30.0f) ? C(239, 68, 68)
-                         : (s_smoothRock < 55.0f) ? C(250, 204, 21)
-                                                  : C(16, 185, 129);
-    uint32_t rockBrightCol = (s_smoothRock < 30.0f) ? C(254, 202, 202)
-                           : (s_smoothRock < 55.0f) ? C(254, 249, 195)
-                                                    : C(167, 243, 208);
-    uint32_t rockDeepCol = (s_smoothRock < 30.0f) ? C(88, 12, 16)
-                         : (s_smoothRock < 55.0f) ? C(92, 58, 6)
-                                                  : C(6, 48, 32);
-
-    for (int y = railTopY - 9; y <= railBotY + 9; y++) {
-        int lx = 0, rx = 0, rw = 12;
-        getHighwayEdgesAtY(y, lx, rx, rw);
-        int tubeW = std::max(20, rw + 14);
-        int x0 = lx - 13;
-
-        uint32_t* row = fb + (size_t)y * W;
-
-        // Top & Bottom Diamond-Cut Titanium End-Cap Housings with Neon Collar Ring
-        if (y < railTopY || y > railBotY) {
-            bool isCapRim = (y == railTopY - 9 || y == railTopY - 1 || y == railBotY + 1 || y == railBotY + 9);
-            bool isNeonCollar = (y == railTopY - 4 || y == railBotY + 4);
-            float invCapW = 1.0f / (float)std::max(1, tubeW + 5);
-            for (int dx = -3; dx < tubeW + 3; dx++) {
-                int px = x0 + dx;
-                if ((unsigned)px >= (unsigned)W) continue;
-                float u = (float)(dx + 3) * invCapW;
-                float cyl = 4.0f * u * (1.0f - u);
-                uint32_t capCol = isNeonCollar
-                    ? lerpCol(rockDeepCol, rockBrightCol, (int)(cyl * 255.0f))
-                    : (isCapRim
-                        ? lerpCol(C(30, 38, 52), C(248, 250, 255), (int)(cyl * 255.0f))
-                        : lerpCol(C(14, 18, 28), C(182, 196, 218), (int)(cyl * cyl * 255.0f)));
-                row[px] = capCol;
-            }
-            continue;
-        }
-
-        int relY = railBotY - y;
-        bool isLit = (y >= rockFillTopY);
-        int chamberMod = relY % 24;
-        bool isChamberRing = (chamberMod == 0 || chamberMod == 1);
-        bool isSubRib      = ((relY % 6) == 0);
-        bool isZone30Clasp = std::abs(relY - (railSpan * 30) / 100) <= 2;
-        bool isZone55Clasp = std::abs(relY - (railSpan * 55) / 100) <= 2;
-
-        // Outer left laser-etched telemetry scale tick marks & metallic housing shadow
-        if (x0 - 7 >= 0) {
-            blendPx(fb, x0 - 1, y, C(4, 8, 16), 225);
-            if (isChamberRing || isZone30Clasp || isZone55Clasp) {
-                uint32_t tickCol = isZone30Clasp ? C(248, 113, 113)
-                                 : isZone55Clasp ? C(250, 204, 21)
-                                 : (isLit ? rockBrightCol : C(148, 163, 184));
-                int tickLen = (isZone30Clasp || isZone55Clasp) ? 7 : 5;
-                for (int tx = x0 - tickLen; tx < x0 - 1; tx++) {
-                    if ((unsigned)tx < (unsigned)W) row[tx] = tickCol;
+    // =========================================================================
+    // Jauges laterales (style Studio) : capsules fines et lisses qui suivent le biais des rails.
+    // Gauche : jauge de rock (rouge / jaune / vert). Droite : Star Power (repere doré a 50 %).
+    // =========================================================================
+    const int railTopY = 622, railBotY = 880;
+    auto gaugeCx = [&](float y, bool right) -> float {
+        float p = (y - (float)HORIZON_Y) / (float)(HIT_Y - HORIZON_Y);
+        float curWf = (float)TOP_W + (float)(BOT_W - TOP_W) * p;
+        float railWf = std::max(10.0f, 9.0f + 22.0f * p);
+        float off = curWf * 0.5f + railWf + 26.0f;
+        return right ? (float)W * 0.5f + off : (float)W * 0.5f - off;
+    };
+    auto drawGauge = [&](bool right, float frac, uint32_t fillCol, uint32_t hiCol, float markFrac, uint32_t markCol, float glow) {
+        const float hw = 7.0f;
+        float fillTop = (float)railBotY - frac * (float)(railBotY - railTopY);
+        for (int y = railTopY - 8; y <= railBotY + 8; y++) {
+            float yc = (float)y + 0.5f;
+            float cx = gaugeCx(yc, right);
+            float w = hw;
+            if (yc < (float)railTopY) { float d = (float)railTopY - yc; if (d >= hw) continue; w = std::sqrt(hw * hw - d * d); }
+            else if (yc > (float)railBotY) { float d = yc - (float)railBotY; if (d >= hw) continue; w = std::sqrt(hw * hw - d * d); }
+            float litCov = frac > 0.0f ? std::clamp(yc - fillTop + 0.5f, 0.0f, 1.0f) : 0.0f;
+            for (int px = (int)std::floor(cx - w - 1.0f); px <= (int)std::ceil(cx + w + 1.0f); px++) {
+                float d = std::fabs((float)px + 0.5f - cx);
+                float cov = std::clamp(w - d + 0.5f, 0.0f, 1.0f);
+                if (cov <= 0.0f) continue;
+                float u = std::min(1.0f, d / hw);
+                uint32_t c = lerpCol(C(8, 12, 22), C(30, 38, 54), (int)((1.0f - u) * 200.0f));
+                if (litCov > 0.0f) {
+                    uint32_t f = lerpCol(fillCol, hiCol, (int)(std::max(0.0f, 1.0f - u * 1.5f) * 200.0f));
+                    c = lerpCol(c, f, (int)(litCov * 255.0f));
                 }
+                if (u > 0.80f) c = lerpCol(c, C(226, 232, 242), (int)((u - 0.80f) / 0.20f * 80.0f));
+                blendPx(fb, px, y, c, (int)(cov * 240.0f));
             }
         }
-
-        // Multi-pixel outer emerald bioluminescent aura when lit
-        if (isLit) {
-            blendPx(fb, x0 - 2, y, rockBaseCol, (int)(120.0f + 65.0f * beatPulse));
-            blendPx(fb, x0 - 3, y, rockBaseCol, 65);
-            blendPx(fb, x0 - 4, y, rockBaseCol, 28);
+        if (markFrac > 0.0f) {
+            float my = (float)railBotY - markFrac * (float)(railBotY - railTopY);
+            float cx = gaugeCx(my, right);
+            hlineAlphaAA(fb, (int)(cx - hw - 4.0f), (int)(cx + hw + 5.0f), my - 1.0f, 2.0f, markCol, 230);
         }
-
-        float plasmaWave = 0.5f + 0.5f * fastSin((float)y * 0.11f - (float)now * 18.0f);
-        uint32_t corePulse = lerpCol(rockBaseCol, rockBrightCol, (int)(plasmaWave * 195.0f));
-        float invTubeW = 1.0f / (float)std::max(1, tubeW - 1);
-
-        for (int dx = 0; dx < tubeW; dx++) {
-            int px = x0 + dx;
-            if ((unsigned)px >= (unsigned)W) continue;
-            float u = (float)dx * invTubeW;
-            float cyl = 4.0f * u * (1.0f - u);
-
-            // Outer 2px armored titanium-chrome bezel walls on left & right of tube
-            if (dx == 0 || dx == tubeW - 1) {
-                row[px] = C(14, 20, 32);
-            } else if (dx == 1 || dx == tubeW - 2) {
-                row[px] = isLit ? lerpCol(C(176, 192, 214), rockBrightCol, 145) : C(148, 163, 184);
-            } else if (dx == 2 || dx == tubeW - 3) {
-                row[px] = C(10, 14, 22);
-            } else if (isZone30Clasp) {
-                row[px] = lerpCol(C(120, 24, 28), C(254, 202, 202), (int)(cyl * 245.0f));
-            } else if (isZone55Clasp) {
-                row[px] = lerpCol(C(120, 82, 12), C(254, 240, 138), (int)(cyl * 245.0f));
-            } else if (isChamberRing) {
-                row[px] = lerpCol(C(12, 16, 24), C(148, 163, 184), (int)(cyl * 230.0f));
-            } else if (isLit) {
-                uint32_t c = lerpCol(rockDeepCol, corePulse, (int)(cyl * 255.0f));
-                float centerDist = std::fabs(u - 0.50f);
-                if (centerDist < 0.25f) {
-                    float coreT = 1.0f - centerDist * 4.0f;
-                    c = lerpCol(c, rockBrightCol, (int)(coreT * 230.0f));
-                    if (centerDist < 0.11f) {
-                        c = lerpCol(c, C(255, 255, 255), (int)((1.0f - centerDist * 9.09f) * 235.0f));
-                    }
-                }
-                if (u >= 0.18f && u <= 0.34f) {
-                    float specT = 1.0f - std::fabs(u - 0.26f) * 12.5f;
-                    c = lerpCol(c, C(255, 255, 255), (int)(specT * 205.0f));
-                }
-                if (isSubRib) {
-                    c = lerpCol(c, rockDeepCol, 48);
-                }
-                row[px] = c;
-            } else {
-                uint32_t darkTube = lerpCol(C(6, 10, 16), isSubRib ? C(16, 22, 32) : C(30, 42, 58), (int)(cyl * 225.0f));
-                if (u >= 0.20f && u <= 0.32f) {
-                    darkTube = lerpCol(darkTube, C(125, 145, 172), 110);
-                }
-                row[px] = lerpCol(row[px], darkTube, 240);
-            }
+        if (frac > 0.01f) {
+            float cx = gaugeCx(fillTop, right);
+            fillEllipseAA(fb, cx, fillTop, hw + 7.0f, hw + 7.0f, fillCol, (int)(60.0f + glow * 100.0f));
+            fillEllipseAA(fb, cx, fillTop, hw - 1.0f, hw - 1.0f, hiCol, 245);
+            fillEllipseAA(fb, cx, fillTop, 3.0f, 3.0f, C(255, 255, 255), 255);
         }
-    }
-    // Bright glowing 3D beacon meniscus lens at the top of the Left-Rail Rock Meter
+    };
+
+    // Jauge de rock
     {
-        int lx = 0, rx = 0, rw = 12;
-        getHighwayEdgesAtY(rockFillTopY, lx, rx, rw);
-        int tubeW = std::max(20, rw + 14);
-        float tipCx = (float)(lx - 13) + tubeW * 0.5f;
-        float tipCy = (float)rockFillTopY;
-        fillEllipseAA(fb, tipCx, tipCy, 22.0f, 14.0f, rockBaseCol, 165);
-        fillEllipseAA(fb, tipCx, tipCy, 13.0f, 8.0f, rockBrightCol, 245);
-        fillEllipseAA(fb, tipCx, tipCy, 6.5f,  4.2f, C(255, 255, 255), 255);
+        float rock = std::clamp(s_smoothRock / 100.0f, 0.0f, 1.0f);
+        uint32_t fc = (s_smoothRock < 30.0f) ? C(239, 68, 68) : (s_smoothRock < 55.0f) ? C(250, 204, 21) : C(16, 185, 129);
+        uint32_t hc = (s_smoothRock < 30.0f) ? C(254, 202, 202) : (s_smoothRock < 55.0f) ? C(254, 249, 195) : C(167, 243, 208);
+        drawGauge(false, rock, fc, hc, 0.0f, 0, s_smoothRock < 30.0f ? beatPulse : 0.0f);
     }
-
-    // =========================================================================
-    // 2. RIGHT HIGHWAY RAIL: ULTRA-MODERN 3D SAPPHIRE STAR POWER CAPACITOR TUBE
-    //    Sculpted 6-bulb sapphire/cyan crystal tube with diamond-cut end-caps,
-    //    golden 50% Overdrive clasp, electric plasma waves & outer aura!
-    // =========================================================================
+    // Jauge de Star Power
     double spPct = std::clamp((double)s_smoothSp / 100.0, 0.0, 1.0);
     if (g.spActive) spPct = std::clamp(g.starPower / 100.0, 0.0, 1.0);
-    int spFillTopY = railBotY - (int)(railSpan * spPct);
     bool spReadyOrActive = (g.spActive || g.starPower >= 50.0);
-
-    for (int y = railTopY - 9; y <= railBotY + 9; y++) {
-        int lx = 0, rx = 0, rw = 12;
-        getHighwayEdgesAtY(y, lx, rx, rw);
-        int tubeW = std::max(20, rw + 14);
-        int x0 = rx - 1;
-
-        uint32_t* row = fb + (size_t)y * W;
-
-        // Top & Bottom Diamond-Cut Titanium End-Cap Housings
-        if (y < railTopY || y > railBotY) {
-            bool isCapRim = (y == railTopY - 9 || y == railTopY - 1 || y == railBotY + 1 || y == railBotY + 9);
-            bool isNeonCollar = (y == railTopY - 4 || y == railBotY + 4);
-            float invCapW = 1.0f / (float)std::max(1, tubeW + 5);
-            uint32_t rimTint = spReadyOrActive ? C(186, 238, 255) : C(238, 244, 252);
-            for (int dx = -3; dx < tubeW + 3; dx++) {
-                int px = x0 + dx;
-                if ((unsigned)px >= (unsigned)W) continue;
-                float u = (float)(dx + 3) * invCapW;
-                float cyl = 4.0f * u * (1.0f - u);
-                uint32_t capCol = isNeonCollar
-                    ? lerpCol(C(6, 48, 92), C(125, 211, 252), (int)(cyl * 255.0f))
-                    : (isCapRim
-                        ? lerpCol(C(24, 34, 52), rimTint, (int)(cyl * 255.0f))
-                        : lerpCol(C(14, 22, 36), C(172, 192, 218), (int)(cyl * cyl * 255.0f)));
-                row[px] = capCol;
-            }
-            continue;
-        }
-
-        bool isLit = (y >= spFillTopY);
-        int relY = railBotY - y;
-        bool isHalfMarker = std::abs(relY - railSpan / 2) <= 2;
-        int bulbMod = relY % 48;
-        bool isBulbRing = (bulbMod < 3);
-        bool isCoilLine = ((relY % 8) == 0);
-
-        // Outer right graduated scale ticks & golden 50% threshold clasp
-        if (x0 + tubeW + 7 < W) {
-            if (isHalfMarker || isBulbRing) {
-                uint32_t tickCol = isHalfMarker ? C(253, 224, 71)
-                                 : (isLit ? C(125, 211, 252) : C(148, 163, 184));
-                int tickLen = isHalfMarker ? 8 : 5;
-                for (int tx = x0 + tubeW + 1; tx < x0 + tubeW + 1 + tickLen; tx++) {
-                    if ((unsigned)tx < (unsigned)W) row[tx] = tickCol;
-                }
-            }
-        }
-
-        float energyWave = 0.5f + 0.5f * fastSin((float)y * 0.11f - (float)now * 26.0f);
-        float bulbCurve  = fastSin(((float)bulbMod * 0.0208333f) * 3.14159265f);
-        uint32_t midCyan = spReadyOrActive
-            ? lerpCol(C(14, 165, 233), C(165, 243, 252), (int)(energyWave * 255.0f))
-            : C(14, 165, 233);
-        float invTubeW = 1.0f / (float)std::max(1, tubeW - 1);
-
-        for (int dx = 0; dx < tubeW; dx++) {
-            int px = x0 + dx;
-            if ((unsigned)px >= (unsigned)W) continue;
-            float u = (float)dx * invTubeW;
-            float cyl = 4.0f * u * (1.0f - u);
-
-            if (dx == 0 || dx == tubeW - 1) {
-                row[px] = C(14, 22, 36);
-            } else if (dx == 1 || dx == tubeW - 2) {
-                row[px] = spReadyOrActive ? C(186, 230, 253) : C(148, 163, 184);
-            } else if (dx == 2 || dx == tubeW - 3) {
-                row[px] = C(8, 14, 24);
-            } else if (isHalfMarker) {
-                row[px] = lerpCol(C(146, 64, 14), C(254, 240, 138), (int)(cyl * 255.0f));
-            } else if (isBulbRing) {
-                row[px] = lerpCol(C(12, 20, 34), C(162, 182, 210), (int)(cyl * 240.0f));
-            } else if (isLit) {
-                uint32_t deepBlue = C(6, 42, 84);
-                uint32_t c = lerpCol(deepBlue, midCyan, (int)(cyl * (0.75f + 0.25f * bulbCurve) * 255.0f));
-                float centerDist = std::fabs(u - 0.50f);
-                if (centerDist < 0.26f) {
-                    float coreT = (1.0f - centerDist * 3.846f) * (0.65f + 0.35f * bulbCurve);
-                    c = lerpCol(c, C(224, 248, 255), (int)(coreT * (spReadyOrActive ? 250.0f : 210.0f)));
-                    if (centerDist < 0.11f) {
-                        c = lerpCol(c, C(255, 255, 255), (int)((1.0f - centerDist * 9.09f) * 245.0f));
-                    }
-                }
-                if (u >= 0.64f && u <= 0.78f) {
-                    float specT = 1.0f - std::fabs(u - 0.71f) * 14.2857f;
-                    c = lerpCol(c, C(255, 255, 255), (int)(specT * 205.0f));
-                }
-                if (isCoilLine) {
-                    c = lerpCol(c, C(2, 64, 118), 45);
-                }
-                row[px] = c;
-            } else {
-                uint32_t darkChamber = lerpCol(C(5, 10, 20), isCoilLine ? C(14, 24, 42) : C(28, 48, 74), (int)(cyl * 225.0f));
-                if (u >= 0.64f && u <= 0.76f) {
-                    darkChamber = lerpCol(darkChamber, C(110, 140, 178), 110);
-                }
-                row[px] = lerpCol(row[px], darkChamber, 240);
-            }
-        }
-        // Multi-pixel outer cyan plasma aura when Star Power is charged (>= 50%) or active
-        if (isLit && spReadyOrActive) {
-            blendPx(fb, x0 + tubeW + 1, y, C(56, 189, 248), (int)(160.0f + 75.0f * beatPulse));
-            blendPx(fb, x0 + tubeW + 2, y, C(56, 189, 248), (int)(95.0f + 55.0f * beatPulse));
-            blendPx(fb, x0 + tubeW + 3, y, C(14, 165, 233), 55);
-        }
-    }
-    if (spPct > 0.02) {
-        int lx = 0, rx = 0, rw = 12;
-        getHighwayEdgesAtY(spFillTopY, lx, rx, rw);
-        int tubeW = std::max(20, rw + 14);
-        float tipCx = (float)(rx - 1) + tubeW * 0.5f;
-        float tipCy = (float)spFillTopY;
-        fillEllipseAA(fb, tipCx, tipCy, 22.0f, 13.5f, C(56, 189, 248), 185);
-        fillEllipseAA(fb, tipCx, tipCy, 12.0f, 7.5f,  C(224, 248, 255), 250);
-        fillEllipseAA(fb, tipCx, tipCy, 6.0f,  4.0f,  C(255, 255, 255), 255);
-    }
+    drawGauge(true, (float)spPct, C(14, 165, 233), C(186, 248, 255), 0.5f, C(253, 224, 71), spReadyOrActive ? beatPulse : 0.0f);
 
     // =========================================================================
-    // 3. RIGHT HIGHWAY RAIL: 10-PIP 3D JEWEL STREAK STRIP & MULTIPLIER ORB ("x4")
-    //    Positioned with clean breathing room away from the right highway rail!
+    // Multiplicateur : couleur selon le palier, serie affichee en anneau de progression autour de la bulle
     // =========================================================================
     uint32_t multOrbCol = g.spActive ? C(56, 189, 248) :
                           (baseMult >= 4) ? C(168, 85, 247) :
@@ -1710,47 +1510,40 @@ static void drawCloneHeroScoreBoxHUD(uint32_t* fb, const Game& g, const Chart& c
                            (baseMult >= 4) ? C(233, 213, 255) :
                            (baseMult == 3) ? C(191, 219, 254) :
                            (baseMult == 2) ? C(254, 240, 138) : C(241, 245, 249);
-
-    // 10-Pip 3D Beveled Jewel Streak Strip climbing along the right highway rail (y = 468 .. 576)
     int streakPips = g.multiplierPips();
-    for (int p = 0; p < 10; p++) {
-        int pipTopY = 568 - p * 10;
-        int pipBotY = pipTopY + 7;
-        bool isLit = (p < streakPips);
-        for (int py = pipTopY; py <= pipBotY; py++) {
-            int lx = 0, rx = 0, rw = 10;
-            getHighwayEdgesAtY(py, lx, rx, rw);
-            int px0 = rx + rw + 6;
-            int pw = 14;
-            for (int dx = 0; dx < pw; dx++) {
-                int px = px0 + dx;
-                if ((unsigned)px >= (unsigned)W) continue;
-                if (dx == 0 || dx == pw - 1 || py == pipTopY || py == pipBotY) {
-                    fb[(size_t)py * W + px] = isLit ? C(245, 235, 255) : C(82, 98, 120);
-                } else if (isLit) {
-                    uint32_t pipBase = g.spActive ? C(14, 165, 233) : multOrbCol;
-                    uint32_t pipHi   = g.spActive ? C(224, 248, 255) : multGlowCol;
-                    fb[(size_t)py * W + px] = (py == pipTopY + 1 || dx == 2) ? pipHi : pipBase;
-                } else {
-                    fb[(size_t)py * W + px] = C(14, 20, 32);
-                }
-            }
-        }
-    }
 
     // Circular 3D Multiplier Orb positioned with generous clearance from the highway & streak pips
     int orbAnchorL = 0, orbAnchorR = 0, orbAnchorW = 12;
     getHighwayEdgesAtY(548, orbAnchorL, orbAnchorR, orbAnchorW);
-    float orbCx = (float)(orbAnchorR + orbAnchorW + 76);
+    (void)orbAnchorL;
+    float orbCx = (float)(orbAnchorR + orbAnchorW + 70);
     float orbCy = 548.0f;
     float orbR  = 38.0f + s_comboPulse * 3.2f;
 
-    // Sleek horizontal titanium mounting strut connecting streak ladder to Multiplier Orb
-    hline(fb, orbAnchorR + orbAnchorW + 20, (int)(orbCx - orbR), (int)orbCy - 2, 4, C(24, 32, 48));
-    hline(fb, orbAnchorR + orbAnchorW + 20, (int)(orbCx - orbR), (int)orbCy - 1, 2, multOrbCol);
+    // Anneau de serie (10 paliers) : piste sombre + arc colore depuis le haut, dans le sens des aiguilles d'une montre
+    {
+        float frac = std::clamp(streakPips / 10.0f, 0.0f, 1.0f);
+        if (baseMult >= 4 && !g.spActive) frac = 1.0f;
+        const float rIn = orbR + 5.0f, rOut = orbR + 11.0f;
+        fillEllipseAA(fb, orbCx, orbCy, rOut + 6.0f, rOut + 6.0f, multOrbCol, (int)(30.0f + s_comboPulse * 90.0f));
+        int bx0 = (int)(orbCx - rOut - 2.0f), bx1 = (int)(orbCx + rOut + 2.0f);
+        int by0 = (int)(orbCy - rOut - 2.0f), by1 = (int)(orbCy + rOut + 2.0f);
+        for (int py = by0; py <= by1; py++) {
+            for (int px = bx0; px <= bx1; px++) {
+                float dx = (float)px + 0.5f - orbCx, dy = (float)py + 0.5f - orbCy;
+                float rr = std::sqrt(dx * dx + dy * dy);
+                float covR = std::clamp(std::min(rr - rIn, rOut - rr) + 0.5f, 0.0f, 1.0f);
+                if (covR <= 0.0f) continue;
+                float ang = std::atan2(dx, -dy) / 6.2831853f;   // 0 en haut, sens horaire
+                if (ang < 0.0f) ang += 1.0f;
+                float covA = std::clamp((frac - ang) * 6.2831853f * rr + 0.5f, 0.0f, 1.0f);
+                uint32_t c = lerpCol(C(22, 28, 42), lerpCol(multOrbCol, multGlowCol, 90), (int)(covA * 255.0f));
+                blendPx(fb, px, py, c, (int)(covR * 235.0f));
+            }
+        }
+    }
 
-    // Outer ambient glow + diamond-cut titanium ring + glossy obsidian sphere interior
-    fillEllipseAA(fb, orbCx, orbCy, orbR + 11.0f, orbR + 11.0f, multOrbCol, (int)(105.0f + s_comboPulse * 95.0f));
+    // Bulle : bord clair + interieur sombre
     fillEllipseAA(fb, orbCx, orbCy + 3.0f, orbR + 3.5f, orbR + 3.5f, C(4, 6, 12), 235);
     fillEllipseAA(fb, orbCx, orbCy, orbR, orbR, C(242, 248, 255), 255);
     fillEllipseAA(fb, orbCx, orbCy, orbR - 2.4f, orbR - 2.4f, C(46, 56, 74), 255);
@@ -5413,6 +5206,16 @@ static void renderMenuBackdrop(uint32_t* fb, int darkenAlpha = 22) {
 // Prepare tous les sprites des notes et des boutons de frettes pendant l'ecran de chargement (cuisson en 2x,
 // plus lente) : aucun a-coup quand une couleur ou une HOPO apparait pour la premiere fois en jeu.
 // Le dessin est fait hors ecran (x = -10000), seule la cuisson du cache a lieu.
+// Une note longue est-elle en train d'etre tenue ? (pas d'invite "Passer l'intro" ni de saut pendant ce temps)
+static bool anySustainHeld(const Chart& chart, const Game& g, double now) {
+    size_t start = g.first > 64 ? g.first - 64 : 0;
+    for (size_t i = start; i < chart.notes.size() && chart.notes[i].time <= now; i++) {
+        const Note& n = chart.notes[i];
+        if (n.hit && n.sustainActive && !n.missed && n.sustain > 0.0 && now <= n.time + n.sustain) return true;
+    }
+    return false;
+}
+
 static void prebakeGameplaySprites(uint32_t* fb) {
     const uint32_t laneCol[5]    = {C(22, 196, 46), C(228, 30, 42), C(245, 208, 12), C(30, 118, 242), C(238, 116, 14)};
     const uint32_t laneBright[5] = {C(74, 245, 96), C(255, 82, 92), C(255, 242, 75), C(96, 175, 255), C(255, 168, 56)};
@@ -8958,7 +8761,7 @@ int main() {
                 // R1 Skip Intro / Long Wait (> 2.5s to next note) ; a la guitare : frette orange, seulement
                 // quand l'invite est affichee (plus de 3 s avant la prochaine note)
                 bool guitarSkip = g_ghSkipIntroRequest.exchange(false);
-                if ((pressed & ORBIS_PAD_BUTTON_R1) || guitarSkip) {
+                if (((pressed & ORBIS_PAD_BUTTON_R1) || guitarSkip) && !anySustainHeld(chart, g, now)) {
                     for (size_t i = g.first; i < chart.notes.size(); i++) {
                         if (!chart.notes[i].hit && !chart.notes[i].missed && chart.notes[i].time > now) {
                             if (chart.notes[i].time - now > (guitarSkip ? 3.0 : 2.5)) {
@@ -9469,8 +9272,8 @@ int main() {
             // Post-Song Stadium Crowd Cheering Finale Banner (before transitioning to Gig Summary)
             if (songOutroFrames > 0) drawStudioSongOutro(fb, g); // Interface Studio
 
-            // R1 Skip Intro Prompt (When > 3.0s until next note)
-            for (size_t i = g.first; i < chart.notes.size(); i++) {
+            // R1 Skip Intro Prompt (When > 3.0s until next note, and no long note being held)
+            for (size_t i = g.first; i < chart.notes.size() && !anySustainHeld(chart, g, now); i++) {
                 if (!chart.notes[i].hit && !chart.notes[i].missed && chart.notes[i].time > now) {
                     if (chart.notes[i].time - now > 3.0) {
                         drawStudioSkipIntro(fb); // Interface Studio
