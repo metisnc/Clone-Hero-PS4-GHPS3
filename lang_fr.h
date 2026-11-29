@@ -777,6 +777,9 @@ static const TrEntry g_trFr[] = {
     { "Multiplier", "Multiplicateur" },
     { "Hit flames", "Flammes" },
     { "Sustain tails", "Traînées des notes tenues" },
+    { "Lit fret button on hit", "Bouton allumé après une note réussie" },
+    { "glow", "lueur" },
+    { "None", "Aucune" },
 };
 
 #endif // LANG_FR_H

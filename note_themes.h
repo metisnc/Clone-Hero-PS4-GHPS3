@@ -51,7 +51,7 @@ struct NoteTheme {
     ThemeSheet rockFace[3], rockNeedle;
     ThemeSheet spLight;
     ThemeSheet multHousing, multTubes;
-    ThemeSheet flameAnim;
+    ThemeSheet flameAnim, hitGlow;                // flamme animee, lueur (hitglow.png)
     ThemeSheet tail[7], tailEnd[7];
 };
 
@@ -84,7 +84,7 @@ static unsigned themeDirElemMask(const std::string& base) {
         themeFileExists(base + "/rock_hi.png")) m |= 1u << TE_ROCK;
     if (themeFileExists(base + "/splight.png")) m |= 1u << TE_SP;
     if (themeFileExists(base + "/mult.png")) m |= 1u << TE_MULT;
-    if (themeFileExists(base + "/hitflamesanimation.png")) m |= 1u << TE_FLAMES;
+    if (themeFileExists(base + "/hitflamesanimation.png") || themeFileExists(base + "/hitglow.png")) m |= 1u << TE_FLAMES;
     if (themeFileExists(base + "/tails/tail1.png")) m |= 1u << TE_TAILS;
     return m;
 }
@@ -225,7 +225,10 @@ static void loadThemeElem(NoteTheme& t, int e) {
             loadThemeSheet(base + "/mult.png", t.multTubes);
             loadThemeSheet(base + "/rockmeter.png", t.multHousing);
             break;
-        case TE_FLAMES: loadThemeSheet(base + "/hitflamesanimation.png", t.flameAnim); break;
+        case TE_FLAMES:
+            loadThemeSheet(base + "/hitflamesanimation.png", t.flameAnim);
+            loadThemeSheet(base + "/hitglow.png", t.hitGlow);
+            break;
         case TE_TAILS:
             for (int i = 0; i < 7; i++) {
                 loadThemeSheet(base + "/tails/tail" + std::to_string(i) + ".png", t.tail[i]);
@@ -238,40 +241,58 @@ static void loadThemeElem(NoteTheme& t, int e) {
 
 static std::unordered_map<uint64_t, ThemeLevel> g_themeExactCache;   // images a taille exacte (elements fixes)
 
+// Flammes : "" = Studio, "#none" = aucune, "Nom" = flammes animees du theme, "Nom#glow" = lueur du theme
+static const char* THEME_FLAMES_NONE = "#none";
+static bool g_flamesNone = false, g_flamesGlow = false;
+static std::string themeSelBase(const std::string& sel) {
+    if (sel == THEME_FLAMES_NONE) return std::string();
+    size_t p = sel.find("#glow");
+    return p == std::string::npos ? sel : sel.substr(0, p);
+}
+static bool themeHasFlameAnim(const std::string& name) { return themeFileExists(std::string(NOTE_THEMES_DIR) + "/" + name + "/hitflamesanimation.png"); }
+static bool themeHasGlow(const std::string& name) { return themeFileExists(std::string(NOTE_THEMES_DIR) + "/" + name + "/hitglow.png"); }
+
 // Applique les choix : charge ce qui manque, libere les themes plus utilises, vide les images preparees
 static void applyThemeSelections() {
+    g_flamesNone = (g_themeElemSel[TE_FLAMES] == THEME_FLAMES_NONE);
+    g_flamesGlow = g_themeElemSel[TE_FLAMES].find("#glow") != std::string::npos;
     for (int e = 0; e < TE_COUNT; e++) {
         g_themeFor[e] = nullptr;
-        if (g_themeElemSel[e].empty()) continue;
-        if (!themeDirElemMask(std::string(NOTE_THEMES_DIR) + "/" + g_themeElemSel[e])) { g_themeElemSel[e].clear(); continue; }
-        NoteTheme& t = g_themeLoaded[g_themeElemSel[e]];
-        t.name = g_themeElemSel[e];
+        std::string base = themeSelBase(g_themeElemSel[e]);
+        if (base.empty()) continue;
+        if (!themeDirElemMask(std::string(NOTE_THEMES_DIR) + "/" + base)) { g_themeElemSel[e].clear(); continue; }
+        NoteTheme& t = g_themeLoaded[base];
+        t.name = base;
         loadThemeElem(t, e);
-        g_themeFor[e] = &t;
     }
     // Themes qui ne servent plus : liberes
     for (auto it = g_themeLoaded.begin(); it != g_themeLoaded.end();) {
         bool used = false;
-        for (int e = 0; e < TE_COUNT; e++) if (g_themeElemSel[e] == it->first) used = true;
+        for (int e = 0; e < TE_COUNT; e++) if (themeSelBase(g_themeElemSel[e]) == it->first) used = true;
         it = used ? std::next(it) : g_themeLoaded.erase(it);
     }
-    for (int e = 0; e < TE_COUNT; e++)
-        if (!g_themeElemSel[e].empty()) {
-            auto it = g_themeLoaded.find(g_themeElemSel[e]);
-            g_themeFor[e] = it != g_themeLoaded.end() ? &it->second : nullptr;
-        }
+    for (int e = 0; e < TE_COUNT; e++) {
+        std::string base = themeSelBase(g_themeElemSel[e]);
+        if (base.empty()) continue;
+        auto it = g_themeLoaded.find(base);
+        g_themeFor[e] = it != g_themeLoaded.end() ? &it->second : nullptr;
+    }
     g_themeExactCache.clear();
 }
 
 // Theme d'un element ("" = Studio) ; tous les elements a la fois avec selectAllThemeElems
 static void selectThemeElem(int e, const std::string& name) { g_themeElemSel[e] = name; applyThemeSelections(); }
+static std::string themeExpectedSel(const std::string& name, int e) {
+    if (name.empty()) return std::string();
+    bool provides = false;
+    for (size_t i = 0; i < g_noteThemeNames.size(); i++)
+        if (g_noteThemeNames[i] == name && (g_noteThemeElemMask[i] & (1u << e))) provides = true;
+    if (!provides) return std::string();
+    if (e == TE_FLAMES && !themeHasFlameAnim(name)) return name + "#glow";   // pas de flamme animee : sa lueur
+    return name;
+}
 static void selectAllThemeElems(const std::string& name) {
-    for (int e = 0; e < TE_COUNT; e++) {
-        bool provides = name.empty();
-        for (size_t i = 0; i < g_noteThemeNames.size(); i++)
-            if (g_noteThemeNames[i] == name && (g_noteThemeElemMask[i] & (1u << e))) provides = true;
-        g_themeElemSel[e] = provides ? name : std::string();
-    }
+    for (int e = 0; e < TE_COUNT; e++) g_themeElemSel[e] = themeExpectedSel(name, e);
     applyThemeSelections();
 }
 
@@ -558,8 +579,43 @@ static bool themeDrawMultiplier(uint32_t* fb, float cx, float cy, int mult, bool
 }
 
 // Flamme du theme au-dessus d'un bouton touche : animation sur fond noir (ajout de lumiere). age : 0 .. 0,38 s.
-static bool themeDrawHitFlame(uint32_t* fb, float cx, float baseY, float laneW, double age) {
+static bool themeDrawHitFlame(uint32_t* fb, float cx, float baseY, float laneW, double age, uint32_t tint) {
+    if (g_flamesNone) return true;                 // aucune flamme : rien a dessiner (pas de flamme Studio non plus)
     const NoteTheme& t = TH(TE_FLAMES);
+    if (g_flamesGlow) {
+        // Lueur : eclat a la couleur de la frette, qui grandit et s'estompe en 0,25 s (ajout de lumiere)
+        const ThemeSheet& g = t.hitGlow;
+        if (!g.ok() || age > 0.25) return g.ok();
+        float k = (float)(age / 0.25);
+        float size = laneW * (0.9f + 0.7f * k);
+        float inten = (1.0f - k) * (1.0f - k);
+        int lvl = themePickLevel(g, (float)g.w0() / size);
+        const ThemeLevel& L = g.lv[lvl];
+        float cy = baseY - laneW * 0.12f;
+        int x0 = std::max(0, (int)(cx - size * 0.5f)), x1 = std::min(W - 1, (int)(cx + size * 0.5f));
+        int y0 = std::max(0, (int)(cy - size * 0.5f)), y1 = std::min(H - 1, (int)(cy + size * 0.5f));
+        uint32_t tr = (tint >> 16) & 0xFF, tg = (tint >> 8) & 0xFF, tb = tint & 0xFF;
+        for (int py = y0; py <= y1; py++) {
+            float v = ((float)py + 0.5f - (cy - size * 0.5f)) / size * (L.h - 1);
+            int iy = std::clamp((int)v, 0, L.h - 1);
+            uint32_t* row = fb + (size_t)py * W;
+            const uint32_t* srow = L.px.data() + (size_t)iy * L.w;
+            for (int px = x0; px <= x1; px++) {
+                float u = ((float)px + 0.5f - (cx - size * 0.5f)) / size * (L.w - 1);
+                uint32_t sp = srow[std::clamp((int)u, 0, L.w - 1)];
+                // luminosite de la lueur (image en niveaux de gris sur fond noir) x couleur de la frette
+                uint32_t lum = (((sp >> 16) & 0xFF) * 77 + ((sp >> 8) & 0xFF) * 151 + (sp & 0xFF) * 28) >> 8;
+                lum = (uint32_t)(lum * inten);
+                if (!lum) continue;
+                uint32_t d = row[px];
+                uint32_t r = std::min(255u, ((d >> 16) & 0xFF) + ((lum * (tr + 255) / 2) >> 8));
+                uint32_t gg = std::min(255u, ((d >> 8) & 0xFF) + ((lum * (tg + 255) / 2) >> 8));
+                uint32_t b = std::min(255u, (d & 0xFF) + ((lum * (tb + 255) / 2) >> 8));
+                row[px] = 0xFF000000u | (r << 16) | (gg << 8) | b;
+            }
+        }
+        return true;
+    }
     if (!t.flameAnim.ok()) return false;
     const ThemeSheet& s = t.flameAnim;
     int frames = std::max(1, (int)std::lround((double)s.w0() / (s.h0() * 0.5)));   // cases de 1 x 2
@@ -593,12 +649,9 @@ static bool themeProvides(const std::string& name, int e) {
 static std::string themeWholeName(bool& custom) {
     custom = false;
     std::string cand;
-    for (int e = 0; e < TE_COUNT && cand.empty(); e++) cand = g_themeElemSel[e];
-    if (cand.empty()) return cand;
-    for (int e = 0; e < TE_COUNT; e++) {
-        if (g_themeElemSel[e] == cand) continue;
-        if (g_themeElemSel[e].empty() && !themeProvides(cand, e)) continue;
-        custom = true;
-    }
+    for (int e = 0; e < TE_COUNT && cand.empty(); e++) cand = themeSelBase(g_themeElemSel[e]);
+    if (cand.empty()) { custom = (g_themeElemSel[TE_FLAMES] == THEME_FLAMES_NONE); return cand; }
+    for (int e = 0; e < TE_COUNT; e++)
+        if (g_themeElemSel[e] != themeExpectedSel(cand, e)) custom = true;
     return cand;
 }

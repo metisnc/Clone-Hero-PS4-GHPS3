@@ -1646,7 +1646,8 @@ static uint32_t g_lyricStripPacked[W * LYRIC_STRIP_H]; // (alpha8 << 24) | (rgb2
 static uint32_t g_lyricStripLit[W * LYRIC_STRIP_H];    // meme ligne, mots en jaune (deja chantes)
 static uint32_t* g_lyricTarget = g_lyricStripPacked;   // bande dans laquelle on dessine
 static std::vector<int> g_lyricWordEndX;
-static bool g_showLyrics = false;                       // paroles en haut de l'ecran (reglage Piste, masquees par defaut)                // fin (x) de chaque mot de la ligne en cache
+static bool g_showLyrics = false;
+static bool g_fretHitLight = true;                      // bouton de frette allume quand une note est touchee                       // paroles en haut de l'ecran (reglage Piste, masquees par defaut)                // fin (x) de chaque mot de la ligne en cache
 static std::string g_cachedLyricChartTitle;
 static int g_cachedLyricActiveIdx = -999;
 static int g_cachedLyricLitWords  = -999;
@@ -4778,6 +4779,7 @@ static void saveUserSettings() {
     fprintf(f, "song_browser_style=%d\n", g_songBrowserStyle);
     for (int e = 0; e < TE_COUNT; e++) fprintf(f, "theme_%s=%s\n", g_themeElemKeys[e], g_themeElemSel[e].c_str());
     fprintf(f, "show_lyrics=%d\n", g_showLyrics ? 1 : 0);
+    fprintf(f, "fret_hit_light=%d\n", g_fretHitLight ? 1 : 0);
     for (int s = 0; s < NUM_COLOR_SLOTS; s++) {
         fprintf(f, "slot_h_%d=%d\n", s, g_themeSlotH[s]);
         fprintf(f, "slot_s_%d=%d\n", s, g_themeSlotS[s]);
@@ -4837,6 +4839,8 @@ static void loadUserSettings() {
         } else if (k.rfind("slot_v_", 0) == 0) {
             int idx = atoi(k.c_str() + 7);
             if (idx >= 0 && idx < NUM_COLOR_SLOTS) g_themeSlotV[idx] = std::clamp(val, 0, 100);
+        } else if (k == "fret_hit_light") {
+            g_fretHitLight = (val != 0);
         } else if (k == "show_lyrics") {
             g_showLyrics = (val != 0);
         } else if (k == "note_theme") {   // ancien reglage unique : tous les elements
@@ -6028,7 +6032,7 @@ int main() {
                 ensureMenuBackdropVideoOpen(false);
             }
 
-            const int subMenuCounts[6] = { 7, 6, 13, 9, 11, 0 };
+            const int subMenuCounts[6] = { 7, 6, 14, 9, 11, 0 };
             int curSubMenuRows = subMenuCounts[g_settingsSubMenu];
             int totalBgDropdownItems = getBackgroundDropdownCount();
 
@@ -6412,14 +6416,25 @@ int main() {
                             g_showLyrics = !g_showLyrics;
                             saveUserSettings();
                         }
+                    } else if (settingsCursor == 5 + TE_COUNT) { // 14. Bouton allume apres une note reussie
+                        if ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) || stickX != 0) {
+                            g_fretHitLight = !g_fretHitLight;
+                            saveUserSettings();
+                        }
                     } else if (settingsCursor >= 4 && settingsCursor <= 4 + TE_COUNT) {
                         // 5. Theme complet (tous les elements) ; 6..13. un element : Studio ou un theme qui le fournit
                         if ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) || stickX != 0) {
                             scanNoteThemes();
                             const int elem = settingsCursor - 5;            // -1 = theme complet
                             std::vector<std::string> opts(1, std::string());  // 0 = Studio
-                            for (size_t t = 0; t < g_noteThemeNames.size(); t++)
-                                if (elem < 0 || (g_noteThemeElemMask[t] & (1u << elem))) opts.push_back(g_noteThemeNames[t]);
+                            if (elem == TE_FLAMES) opts.push_back(THEME_FLAMES_NONE);
+                            for (size_t t = 0; t < g_noteThemeNames.size(); t++) {
+                                if (!(elem < 0 || (g_noteThemeElemMask[t] & (1u << elem)))) continue;
+                                if (elem == TE_FLAMES) {
+                                    if (themeHasFlameAnim(g_noteThemeNames[t])) opts.push_back(g_noteThemeNames[t]);
+                                    if (themeHasGlow(g_noteThemeNames[t])) opts.push_back(g_noteThemeNames[t] + "#glow");
+                                } else opts.push_back(g_noteThemeNames[t]);
+                            }
                             std::string curName = elem >= 0 ? g_themeElemSel[elem] : std::string();
                             if (elem < 0) {   // theme complet ; s'il est personnalise, on repart de Studio
                                 bool custom = false;
@@ -6649,8 +6664,8 @@ int main() {
                 } else {
                     settingsCursor = 0;
                 }
-                int rowPitch = (curSubMenuRows > 11) ? 62 : (curSubMenuRows > 8) ? 68 : 74;
-                int rowH     = (curSubMenuRows > 11) ? 54 : (curSubMenuRows > 8) ? 58 : 64;
+                int rowPitch = (curSubMenuRows > 13) ? 59 : (curSubMenuRows > 11) ? 62 : (curSubMenuRows > 8) ? 68 : 74;
+                int rowH     = (curSubMenuRows > 13) ? 51 : (curSubMenuRows > 11) ? 54 : (curSubMenuRows > 8) ? 58 : 64;
 
                 // Render Rows for Active Sub-Menu : dessin redirige vers l'interface Studio (ui_studio.h)
 #define drawTextHD(fb_, x_, y_, s_, ...) uiSettingsLabel(fb_, x_, y_, s_, isSel)
@@ -6748,7 +6763,7 @@ int main() {
                         }
                     }
                     // TAB 2: HIGHWAYS & SKINS
-                    else if (g_settingsSubMenu == 2 && r < 5 + TE_COUNT) {
+                    else if (g_settingsSubMenu == 2 && r < 6 + TE_COUNT) {
                         const char* hwyLabels[5] = {
                             "1. Fretboard Highway Skin (21 Custom Skins)",
                             "2. Auto-Randomize Highway Every Song",
@@ -6757,7 +6772,8 @@ int main() {
                             "5. Game theme (all elements)"
                         };
                         // Lignes d'elements : libelle en retrait (" - Notes", " - Star Power"...)
-                        std::string elemLabel = r >= 5 ? std::string("  ") + hdTr(g_themeElemLabels[r - 5]) : std::string();
+                        std::string elemLabel = r >= 5 + TE_COUNT ? std::string(hdTr("Lit fret button on hit"))
+                                              : r >= 5 ? std::string("  ") + hdTr(g_themeElemLabels[r - 5]) : std::string();
                         drawTextHD(fb, labelX, textY, r < 5 ? hwyLabels[r] : elemLabel.c_str(), isSel ? C(255, 255, 255) : C(195, 208, 226), false, 640);
 
                         if (r == 0) {
@@ -6773,6 +6789,8 @@ int main() {
                         } else if (r == 3) {
                             drawTextHDRight(fb, 1334, textY, g_showLyrics ? "< SHOWN >" : "< HIDDEN >",
                                             g_showLyrics ? C(52, 211, 153) : C(148, 163, 184), false, 560);
+                        } else if (r == 5 + TE_COUNT) {
+                            drawTextHDRight(fb, 1334, textY, g_fretHitLight ? "< ON >" : "< OFF >", C(52, 211, 153), false, 560);
                         } else {
                             // Theme complet : nom commun, "Personnalise" si les elements different, Studio si aucun
                             std::string v;
@@ -6782,6 +6800,8 @@ int main() {
                                 if (custom) v = hdTr("Custom");
                             } else {
                                 v = g_themeElemSel[r - 5];
+                                if (v == THEME_FLAMES_NONE) v = hdTr("None");
+                                else if (v.find("#glow") != std::string::npos) v = themeSelBase(v) + " (" + hdTr("glow") + ")";
                             }
                             if (v.empty()) v = hdTr("Studio (built-in)");
                             std::string val = "< " + v + " >";
@@ -9390,7 +9410,7 @@ int main() {
             bool isHeld = ((held >> l) & 1) != 0;
             bool laneEnabled = (l < activeLanesForDiff);
             double flameAge = now - g.laneFlameTime[l];
-            bool isSustainedOrHit = activeSustainLane[l] || (flameAge >= 0.0 && flameAge <= 0.18);
+            bool isSustainedOrHit = g_fretHitLight && (activeSustainLane[l] || (flameAge >= 0.0 && flameAge <= 0.18));
             float radX = hitLaneW * 0.465f;
             float radY = radX * 0.425f;
             drawCloneHeroReceptor(fb, rxCenter, (float)HIT_Y, radX, radY, col[l], bright[l], isHeld, laneEnabled, isSustainedOrHit);
@@ -9442,7 +9462,7 @@ int main() {
             }
             double flameAge = now - g.laneFlameTime[l];
             if (flameAge >= 0.0 && flameAge <= 0.38) {
-                if (!themeDrawHitFlame(fb, rxCenter, (float)HIT_Y, hitLaneW, flameAge))
+                if (!themeDrawHitFlame(fb, rxCenter, (float)HIT_Y, hitLaneW, flameAge, bright[l]))
                     drawReceptorHitFlame(fb, rxCenter, (float)HIT_Y, flameAge, g.spActive, col[l], bright[l], now, l);
             }
         }
