@@ -241,11 +241,13 @@ static void loadThemeElem(NoteTheme& t, int e) {
 
 static std::unordered_map<uint64_t, ThemeLevel> g_themeExactCache;   // images a taille exacte (elements fixes)
 
-// Flammes : "" = Studio, "#none" = aucune, "Nom" = flammes animees du theme, "Nom#glow" = lueur du theme
+// Flammes : "" = Studio (aucune flamme, rendu d'origine), "#studio" = flammes dessinees par le jeu (a choisir
+// soi-meme), "Nom" = flammes animees du theme, "Nom#glow" = lueur du theme. ("#none" : ancien choix, = Studio)
 static const char* THEME_FLAMES_NONE = "#none";
-static bool g_flamesNone = false, g_flamesGlow = false;
+static const char* THEME_FLAMES_STUDIO = "#studio";
+static bool g_flamesNone = true, g_flamesGlow = false;   // Studio par defaut : pas de flamme
 static std::string themeSelBase(const std::string& sel) {
-    if (sel == THEME_FLAMES_NONE) return std::string();
+    if (sel == THEME_FLAMES_NONE || sel == THEME_FLAMES_STUDIO) return std::string();
     size_t p = sel.find("#glow");
     return p == std::string::npos ? sel : sel.substr(0, p);
 }
@@ -254,7 +256,8 @@ static bool themeHasGlow(const std::string& name) { return themeFileExists(std::
 
 // Applique les choix : charge ce qui manque, libere les themes plus utilises, vide les images preparees
 static void applyThemeSelections() {
-    g_flamesNone = (g_themeElemSel[TE_FLAMES] == THEME_FLAMES_NONE);
+    if (g_themeElemSel[TE_FLAMES] == THEME_FLAMES_NONE) g_themeElemSel[TE_FLAMES].clear();
+    g_flamesNone = g_themeElemSel[TE_FLAMES].empty();   // Studio : pas de flamme
     g_flamesGlow = g_themeElemSel[TE_FLAMES].find("#glow") != std::string::npos;
     for (int e = 0; e < TE_COUNT; e++) {
         g_themeFor[e] = nullptr;
@@ -650,7 +653,7 @@ static std::string themeWholeName(bool& custom) {
     custom = false;
     std::string cand;
     for (int e = 0; e < TE_COUNT && cand.empty(); e++) cand = themeSelBase(g_themeElemSel[e]);
-    if (cand.empty()) { custom = (g_themeElemSel[TE_FLAMES] == THEME_FLAMES_NONE); return cand; }
+    if (cand.empty()) { custom = !g_themeElemSel[TE_FLAMES].empty(); return cand; }
     for (int e = 0; e < TE_COUNT; e++)
         if (g_themeElemSel[e] != themeExpectedSel(cand, e)) custom = true;
     return cand;

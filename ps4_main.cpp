@@ -6427,7 +6427,7 @@ int main() {
                             scanNoteThemes();
                             const int elem = settingsCursor - 5;            // -1 = theme complet
                             std::vector<std::string> opts(1, std::string());  // 0 = Studio
-                            if (elem == TE_FLAMES) opts.push_back(THEME_FLAMES_NONE);
+                            if (elem == TE_FLAMES) opts.push_back(THEME_FLAMES_STUDIO);   // flammes dessinees par le jeu
                             for (size_t t = 0; t < g_noteThemeNames.size(); t++) {
                                 if (!(elem < 0 || (g_noteThemeElemMask[t] & (1u << elem)))) continue;
                                 if (elem == TE_FLAMES) {
@@ -6800,7 +6800,8 @@ int main() {
                                 if (custom) v = hdTr("Custom");
                             } else {
                                 v = g_themeElemSel[r - 5];
-                                if (v == THEME_FLAMES_NONE) v = hdTr("None");
+                                if (r - 5 == TE_FLAMES && v.empty()) v = hdTr("Studio (none)");
+                                else if (v == THEME_FLAMES_STUDIO) v = hdTr("Studio flames");
                                 else if (v.find("#glow") != std::string::npos) v = themeSelBase(v) + " (" + hdTr("glow") + ")";
                             }
                             if (v.empty()) v = hdTr("Studio (built-in)");

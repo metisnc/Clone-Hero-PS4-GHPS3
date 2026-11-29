@@ -780,6 +780,8 @@ static const TrEntry g_trFr[] = {
     { "Lit fret button on hit", "Bouton allumé après une note réussie" },
     { "glow", "lueur" },
     { "None", "Aucune" },
+    { "Studio (none)", "Studio (aucune)" },
+    { "Studio flames", "Flammes Studio" },
 };
 
 #endif // LANG_FR_H
