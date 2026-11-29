@@ -1002,7 +1002,7 @@ static void drawStudioSettingsHeader(uint32_t* fb, int activeTab) {
     uiPageBackground(fb);
     uiText(fb, 80, 30, "Settings", UI_TEXT, UIF_HEADING);
     uiGuitarStatus(fb, W - 80, 42);
-    static const char* tabs[7] = { "Themes", "Videos", "Highways", "Audio", "Game", "Guide", "Game skin" };
+    static const char* tabs[7] = { "Themes", "Videos", "Highways", "Audio", "Game", "Guide", "Themes" };
     int x = 80;
     const int y = 82, h = 40;
     x += uiDrawKey(fb, x, y + h / 2, 'L') + 16; // L1/R1 (bleu/orange a la guitare) : onglet precedent / suivant
@@ -1016,6 +1016,69 @@ static void drawStudioSettingsHeader(uint32_t* fb, int activeTab) {
         if (act) uiRoundRect(fb, x + 18, y + h - 4, tw - 36, 3, 1, uiAccent());
         x += tw + 8;
     }
+}
+
+// Texte coupe en lignes dans une largeur donnee (mots entiers) ; renvoie la hauteur occupee
+static int uiTextWrapped(uint32_t* fb, int x, int y, int w, const char* s, uint32_t col, int font, int lineGap = 6) {
+    std::string t = hdTr(s);
+    std::string line, word;
+    int lh = uiLineHeight(font) + lineGap, yy = y;
+    auto flush = [&]() { if (!line.empty()) { uiTextRaw(fb, x, yy, line.c_str(), col, font); yy += lh; line.clear(); } };
+    size_t i = 0;
+    while (i <= t.size()) {
+        if (i == t.size() || t[i] == ' ') {
+            if (!word.empty()) {
+                std::string cand = line.empty() ? word : line + " " + word;
+                if (uiTextWidthRaw(cand.c_str(), font) > w && !line.empty()) { flush(); line = word; }
+                else line = cand;
+                word.clear();
+            }
+        } else word += t[i];
+        i++;
+    }
+    flush();
+    return yy - y;
+}
+
+// Onglet Themes : explication de chaque ligne (ce qu'elle change en jeu, et le rendu Studio)
+static void drawStudioThemeHelp(uint32_t* fb, int px, int py, int pw, int row) {
+    static const char* what[TE_COUNT + 2] = {
+        "Applies one theme to every element of the game at once. You can then pick a different theme for any element below to mix them.",
+        "The notes scrolling down the highway: strummed notes, HOPOs, Star Power notes and notes during active Star Power.",
+        "The 5 fret buttons at the bottom of the highway: idle, pressed, and lit when a note is hit.",
+        "The two rails along the highway edges, the strings, and the beat lines that scroll with the music.",
+        "The rock meter on the left of the highway: it shows how well you are playing.",
+        "The Star Power meter on the right of the highway: it fills up with Star Power notes.",
+        "The score multiplier (x1 to x4, up to x8 with Star Power), at the top right of the highway.",
+        "What appears on a fret button when you hit a note, and while you hold a long note.",
+        "The trail that follows long notes you have to hold.",
+        "The sounds of missed notes and of Star Power activation.",
+        "The background behind the highway during a song.",
+        "Lights up the fret button for a moment when you hit a note.",
+    };
+    static const char* studio[TE_COUNT + 2] = {
+        "Elements a theme does not provide keep the Studio look.",
+        "Studio: smooth 3D notes drawn by the game.",
+        "Studio: smooth 3D buttons drawn by the game.",
+        "Studio: chrome rails and strings drawn by the game.",
+        "Studio: a thin capsule along the rail. Themes: a dial with a needle.",
+        "Studio: a thin capsule along the rail. Themes: 6 lamps that light up.",
+        "Studio: a round badge with a streak ring. Themes: a glowing tube.",
+        "Studio: a glow in the note's color. Themes: flames or a glow.",
+        "Studio: a glowing ribbon drawn by the game.",
+        "Studio: the built-in miss sound, no Star Power sound.",
+        "Studio: your background videos. Themes: a random stage picture for each song.",
+        "Works with Studio and with every theme.",
+    };
+    if (row < 0 || row > TE_COUNT + 1) return;
+    uiRoundRect(fb, px, py, pw, 770, 20, UI_SURF);
+    const char* title = row == 0 ? "Game theme" : row <= TE_COUNT ? g_themeElemLabels[row - 1] : "Lit fret button on hit";
+    uiText(fb, px + 32, py + 28, title, UI_TEXT, UIF_BODY_B, UI_ALIGN_LEFT, pw - 64);
+    int y = py + 84;
+    y += uiTextWrapped(fb, px + 32, y, pw - 64, what[row], UI_TEXT2, UIF_BODY) + 24;
+    uiRoundRect(fb, px + 32, y, pw - 64, 1, 0, UI_LINE);
+    y += 24;
+    uiTextWrapped(fb, px + 32, y, pw - 64, studio[row], UI_TEXT3, UIF_SMALL);
 }
 
 // Fond d'une ligne de reglage (seule la selection est surlignee)

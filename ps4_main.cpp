@@ -7027,6 +7027,8 @@ int main() {
                         uiRoundRect(fb, px + 32, py + 666, pw - 64, 64, 12, UI_SURF_HI);
                         uiRoundRect(fb, px + 32, py + 680, 5, 36, 2, uiAccent());
                         uiText(fb, px + 58, py + 682, "Selected item", UI_TEXT, UIF_BODY_B);
+                    } else if (g_settingsSubMenu == 6) {
+                        drawStudioThemeHelp(fb, px, py, pw, settingsCursor);   // explication de la ligne selectionnee
                     } else if (g_settingsSubMenu == 2 || g_settingsSubMenu == 4) {
                         uiRoundRect(fb, px, py, pw, 770, 20, UI_SURF);
                         uiText(fb, px + 32, py + 28, g_settingsSubMenu == 2 ? "Highway" : "Fret test", UI_TEXT, UIF_BODY_B);
