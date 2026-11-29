@@ -1632,7 +1632,8 @@ static constexpr int LYRIC_STRIP_H = 114;
 static uint32_t g_lyricStripPacked[W * LYRIC_STRIP_H]; // (alpha8 << 24) | (rgb24) : ligne en blanc
 static uint32_t g_lyricStripLit[W * LYRIC_STRIP_H];    // meme ligne, mots en jaune (deja chantes)
 static uint32_t* g_lyricTarget = g_lyricStripPacked;   // bande dans laquelle on dessine
-static std::vector<int> g_lyricWordEndX;                // fin (x) de chaque mot de la ligne en cache
+static std::vector<int> g_lyricWordEndX;
+static bool g_showLyrics = false;                       // paroles en haut de l'ecran (reglage Piste, masquees par defaut)                // fin (x) de chaque mot de la ligne en cache
 static std::string g_cachedLyricChartTitle;
 static int g_cachedLyricActiveIdx = -999;
 static int g_cachedLyricLitWords  = -999;
@@ -1706,7 +1707,7 @@ static void drawScaledLyricWordToStrip(int x, int y, const char* s, uint32_t col
 }
 
 static void drawGameplayLyrics(uint32_t* fb, const Chart& chart, double now) {
-    if (chart.lyrics.empty()) return;
+    if (!g_showLyrics || chart.lyrics.empty()) return;
 
     // Apply +0.52s lead timing offset for line anticipatory appearance
     double lineAppearNow = now + 0.52;
@@ -4763,6 +4764,7 @@ static void saveUserSettings() {
     fprintf(f, "bot_autoplay=%d\n", g_botAutoplay.load() ? 1 : 0);
     fprintf(f, "song_browser_style=%d\n", g_songBrowserStyle);
     fprintf(f, "note_theme=%s\n", g_noteThemeSelected.c_str());
+    fprintf(f, "show_lyrics=%d\n", g_showLyrics ? 1 : 0);
     for (int s = 0; s < NUM_COLOR_SLOTS; s++) {
         fprintf(f, "slot_h_%d=%d\n", s, g_themeSlotH[s]);
         fprintf(f, "slot_s_%d=%d\n", s, g_themeSlotS[s]);
@@ -4822,6 +4824,8 @@ static void loadUserSettings() {
         } else if (k.rfind("slot_v_", 0) == 0) {
             int idx = atoi(k.c_str() + 7);
             if (idx >= 0 && idx < NUM_COLOR_SLOTS) g_themeSlotV[idx] = std::clamp(val, 0, 100);
+        } else if (k == "show_lyrics") {
+            g_showLyrics = (val != 0);
         } else if (k == "note_theme") {
             g_noteThemeSelected = vStr;
         } else if (k.rfind("lane_mask_", 0) == 0) {
@@ -6008,7 +6012,7 @@ int main() {
                 ensureMenuBackdropVideoOpen(false);
             }
 
-            const int subMenuCounts[6] = { 7, 6, 4, 9, 11, 0 };
+            const int subMenuCounts[6] = { 7, 6, 5, 9, 11, 0 };
             int curSubMenuRows = subMenuCounts[g_settingsSubMenu];
             int totalBgDropdownItems = getBackgroundDropdownCount();
 
@@ -6404,6 +6408,11 @@ int main() {
                             else if (!ok) snprintf(scanBannerText, sizeof(scanBannerText), "This theme could not be loaded");
                             else scanBannerTimer = 0;
                         }
+                    } else if (settingsCursor == 4) { // 5. Paroles affichees ou non
+                        if ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) || stickX != 0) {
+                            g_showLyrics = !g_showLyrics;
+                            saveUserSettings();
+                        }
                     }
                 }
                 // ------------------------------------------------------------
@@ -6712,12 +6721,13 @@ int main() {
                         }
                     }
                     // TAB 2: HIGHWAYS & SKINS
-                    else if (g_settingsSubMenu == 2 && r < 4) {
-                        const char* hwyLabels[4] = {
+                    else if (g_settingsSubMenu == 2 && r < 5) {
+                        const char* hwyLabels[5] = {
                             "1. Fretboard Highway Skin (21 Custom Skins)",
                             "2. Auto-Randomize Highway Every Song",
                             "3. Highway Surface Transparency",
-                            "4. Note style"
+                            "4. Note style",
+                            "5. Lyrics"
                         };
                         drawTextHD(fb, labelX, textY, hwyLabels[r], isSel ? C(255, 255, 255) : C(195, 208, 226), false, 640);
 
@@ -6734,6 +6744,9 @@ int main() {
                         } else if (r == 3) {
                             std::string styleVal = "< " + (g_noteThemeSelected.empty() ? std::string(hdTr("Studio (built-in)")) : g_noteThemeSelected) + " >";
                             drawTextHDRight(fb, 1334, textY, styleVal.c_str(), g_themeTrimSecondary, false, 560);
+                        } else if (r == 4) {
+                            drawTextHDRight(fb, 1334, textY, g_showLyrics ? "< SHOWN >" : "< HIDDEN >",
+                                            g_showLyrics ? C(52, 211, 153) : C(148, 163, 184), false, 560);
                         }
                     }
                     // TAB 3: AUDIO & CALIBRATION

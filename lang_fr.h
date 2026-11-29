@@ -766,6 +766,9 @@ static const TrEntry g_trFr[] = {
     { "Studio (built-in)", "Studio (intégré)" },
     { "No theme found in /data/GH/themes", "Aucun thème dans /data/GH/themes" },
     { "This theme could not be loaded", "Ce thème n'a pas pu être chargé" },
+    { "5. Lyrics", "5. Paroles" },
+    { "< SHOWN >", "< AFFICHÉES >" },
+    { "< HIDDEN >", "< MASQUÉES >" },
 };
 
 #endif // LANG_FR_H
