@@ -31,6 +31,7 @@ struct NoteTheme {
 static std::vector<std::string> g_noteThemeNames;   // dossiers trouves dans /data/GH/themes
 static std::string g_noteThemeSelected;             // "" = rendu Studio (dessine par le jeu)
 static NoteTheme g_noteTheme;                        // theme charge (si g_noteThemeSelected n'est pas vide)
+static int g_themeGemLaneHint = 0;                   // corde de la note en cours de dessin (Star Power active)
 
 static bool themeFileExists(const std::string& p) {
     FILE* f = fopen(p.c_str(), "rb");
@@ -177,11 +178,23 @@ static void drawThemeCell(uint32_t* fb, const ThemeSheet& sh, int cols, int rows
 // Note a partir du theme. lane : 0..4, ou -1 pour une note pendant la Star Power active (cyan).
 static bool themeDrawGem(uint32_t* fb, float cx, float cy, float rx, int lane, bool isHopo, bool isStarPower, bool isMissed) {
     if (!g_noteTheme.loaded || !g_noteTheme.notes.ok()) return false;
+    // Nombre de lignes deduit de la forme de la planche (cases carrees) :
+    //   5 lignes (themes Guitar Hero) : 0 note, 1 HOPO, 2 Star Power, 3 Star Power HOPO, 4 Star Power active (2 cases)
+    //   6 lignes (themes Rock Band)   : 0 note, 1 HOPO, 2 Star Power active, 3 active HOPO, 4 Star Power, 5 Star Power HOPO
+    const ThemeSheet& sh = g_noteTheme.notes;
+    int rows = std::max(1, (int)std::lround((double)sh.h[0] * 5.0 / sh.w[0]));
     int col, row;
-    if (lane < 0) { col = isHopo ? 1 : 0; row = 4; }
-    else          { col = lane; row = isStarPower ? (isHopo ? 3 : 2) : (isHopo ? 1 : 0); }
+    if (rows >= 6) {
+        // Star Power active : une case par couleur ; la vraie couleur vient de g_themeGemLaneHint
+        int l = lane >= 0 ? lane : std::clamp(g_themeGemLaneHint, 0, 4);
+        if (lane < 0)         row = isHopo ? 3 : 2;
+        else if (isStarPower) row = isHopo ? 5 : 4;
+        else                  row = isHopo ? 1 : 0;
+        col = l;
+    } else if (lane < 0) { col = isHopo ? 1 : 0; row = std::min(4, rows - 1); }
+    else                 { col = lane; row = std::min(rows - 1, isStarPower ? (isHopo ? 3 : 2) : (isHopo ? 1 : 0)); }
     // La note du theme occupe ~87 % de sa case : la case fait 2,5 rayons de large
-    drawThemeCell(fb, g_noteTheme.notes, 5, 5, col, row, cx, cy, rx * 2.5f, isMissed ? 1.0f : 0.0f);
+    drawThemeCell(fb, sh, 5, rows, col, row, cx, cy, rx * 2.5f, isMissed ? 1.0f : 0.0f);
     return true;
 }
 

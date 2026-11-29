@@ -9299,6 +9299,7 @@ int main() {
                     if (!(n.mask & (1 << l))) continue;
                     float nx = x0f + (l + 0.5f) * laneWf;
                     uint32_t gemCol = g.spActive ? C(56, 189, 248) : col[l];
+                    g_themeGemLaneHint = l;   // couleur reelle de la note pour les themes (la Star Power active la peint en cyan)
                     drawCloneHeroGem(fb, nx, curYf, gemRx, gemRy, gemCol, n.isHopo, n.isStarPower || g.spActive, n.missed);
                 }
             }
