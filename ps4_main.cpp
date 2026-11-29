@@ -2899,6 +2899,38 @@ static constexpr int RECEPTOR_ANCHOR_Y = 60;
 static uint32_t g_receptorSpriteCache[5][4][RECEPTOR_SPR_W * RECEPTOR_SPR_H];
 static bool     g_receptorSpriteBaked[5][4] = {};
 
+// Cuisson d'un sprite premultiplie avec sur-echantillonnage 2x : le dessin est fait en double taille sur fond
+// noir puis sur fond blanc (pour extraire l'alpha), et chaque pixel du sprite est la moyenne de 4 pixels.
+// Tous les bords (anneaux, biseaux, bracket) sont ainsi lisses, une seule fois, sans cout pendant le jeu.
+static constexpr int SPRITE_SS_MAX_H = 2 * 176;
+static uint32_t g_spriteBakeScratch[W * SPRITE_SS_MAX_H];
+template <typename DrawFn>
+static void bakeSpriteSupersampled(uint32_t* out, int sprW, int sprH, DrawFn draw) {
+    const int bw = 2 * sprW, bh = 2 * sprH, whiteOff = bw + 32;
+    for (int y = 0; y < bh; y++) {
+        uint32_t* row = g_spriteBakeScratch + (size_t)y * W;
+        for (int x = 0; x < bw; x++) { row[x] = C(0, 0, 0); row[whiteOff + x] = C(255, 255, 255); }
+    }
+    draw(g_spriteBakeScratch, 0.0f);
+    draw(g_spriteBakeScratch, (float)whiteOff);
+    for (int sy = 0; sy < sprH; sy++) {
+        const uint32_t* r0 = g_spriteBakeScratch + (size_t)(2 * sy) * W;
+        const uint32_t* r1 = r0 + W;
+        for (int sx = 0; sx < sprW; sx++) {
+            int x = 2 * sx;
+            int bR = 0, bG = 0, bB = 0, wSum = 0;
+            const uint32_t blk[4] = { r0[x], r0[x + 1], r1[x], r1[x + 1] };
+            const uint32_t wht[4] = { r0[whiteOff + x], r0[whiteOff + x + 1], r1[whiteOff + x], r1[whiteOff + x + 1] };
+            for (int k = 0; k < 4; k++) {
+                bR += (blk[k] >> 16) & 0xFF; bG += (blk[k] >> 8) & 0xFF; bB += blk[k] & 0xFF;
+                wSum += (int)((wht[k] >> 16) & 0xFF) + (int)((wht[k] >> 8) & 0xFF) + (int)(wht[k] & 0xFF);
+            }
+            int invA = std::clamp((wSum - (bR + bG + bB)) / 12, 0, 255);
+            out[sy * sprW + sx] = ((uint32_t)invA << 24) | ((uint32_t)(bR / 4) << 16) | ((uint32_t)(bG / 4) << 8) | (uint32_t)(bB / 4);
+        }
+    }
+}
+
 static int getLaneIndexFromColor(uint32_t c) {
     int r = (int)((c >> 16) & 0xFF);
     int g = (int)((c >> 8) & 0xFF);
@@ -2916,34 +2948,13 @@ static void drawCloneHeroReceptor(uint32_t* fb, float cx, float cy, float rx, fl
     if (laneIdx >= 0 && std::fabs(rx - 78.12f) < 4.0f) {
         int stateIdx = !laneEnabled ? 3 : (isHeld ? 1 : (isSustainedOrHit ? 2 : 0));
         if (!g_receptorSpriteBaked[laneIdx][stateIdx]) {
-            // Dual-background (black & white) exact premultiplied alpha capture using g_lyricStripPacked row stride W
-            for (int sy = 0; sy < RECEPTOR_SPR_H; sy++) {
-                uint32_t* row = g_lyricStripPacked + (size_t)sy * W;
-                for (int sx = 0; sx < RECEPTOR_SPR_W; sx++) {
-                    row[sx]       = C(0, 0, 0);
-                    row[256 + sx] = C(255, 255, 255);
-                }
-            }
-            drawCloneHeroReceptorProcedural(g_lyricStripPacked, (float)RECEPTOR_ANCHOR_X, (float)RECEPTOR_ANCHOR_Y,
-                                            rx, ry, laneCol, laneBright, isHeld, laneEnabled, isSustainedOrHit);
-            drawCloneHeroReceptorProcedural(g_lyricStripPacked, (float)(256 + RECEPTOR_ANCHOR_X), (float)RECEPTOR_ANCHOR_Y,
-                                            rx, ry, laneCol, laneBright, isHeld, laneEnabled, isSustainedOrHit);
-
-            uint32_t* dstSpr = g_receptorSpriteCache[laneIdx][stateIdx];
-            for (int sy = 0; sy < RECEPTOR_SPR_H; sy++) {
-                const uint32_t* row = g_lyricStripPacked + (size_t)sy * W;
-                for (int sx = 0; sx < RECEPTOR_SPR_W; sx++) {
-                    uint32_t pB = row[sx];
-                    uint32_t pW = row[256 + sx];
-                    int invA = ((int)((pW >> 16) & 0xFF) - (int)((pB >> 16) & 0xFF) +
-                                (int)((pW >> 8)  & 0xFF) - (int)((pB >> 8)  & 0xFF) +
-                                (int)(pW & 0xFF)         - (int)(pB & 0xFF)) / 3;
-                    invA = std::clamp(invA, 0, 255);
-                    dstSpr[sy * RECEPTOR_SPR_W + sx] = ((uint32_t)invA << 24) | (pB & 0x00FFFFFFu);
-                }
-            }
+            // Cuisson en 2x puis moyenne 2x2 : anneaux et biseaux lisses
+            bakeSpriteSupersampled(g_receptorSpriteCache[laneIdx][stateIdx], RECEPTOR_SPR_W, RECEPTOR_SPR_H,
+                [&](uint32_t* buf, float offX) {
+                    drawCloneHeroReceptorProcedural(buf, offX + 2.0f * RECEPTOR_ANCHOR_X, 2.0f * RECEPTOR_ANCHOR_Y,
+                                                    2.0f * rx, 2.0f * ry, laneCol, laneBright, isHeld, laneEnabled, isSustainedOrHit);
+                });
             g_receptorSpriteBaked[laneIdx][stateIdx] = true;
-            g_cachedLyricActiveIdx = -999; // Force lyric strip cache refresh
         }
 
         const uint32_t* spr = g_receptorSpriteCache[laneIdx][stateIdx];
@@ -3343,7 +3354,6 @@ static constexpr int GEM_ANCHOR_Y = 88;
 static constexpr float GEM_REF_RX = 80.0f;
 static constexpr float GEM_REF_RY = 41.2f;
 static uint32_t g_gemSpriteCache[7][2][2][GEM_SPR_W * GEM_SPR_H];
-static uint32_t g_gemBakeScratch[W * GEM_SPR_H]; // 2 copies (fond noir / fond blanc) pour extraire l'alpha
 static bool     g_gemSpriteBaked[7][2][2] = {};
 
 static int getGemPaletteIndex(uint32_t laneCol, bool isMissed) {
@@ -3359,32 +3369,11 @@ static void drawCloneHeroGem(uint32_t* fb, float cx, float cy, float rx, float r
     int spIdx   = (isStarPower && !isMissed) ? 1 : 0;
 
     if (!g_gemSpriteBaked[palIdx][hopoIdx][spIdx]) {
-        const int WHITE_OFF = 2 * GEM_SPR_W;
-        for (int sy = 0; sy < GEM_SPR_H; sy++) {
-            uint32_t* row = g_gemBakeScratch + (size_t)sy * W;
-            for (int sx = 0; sx < GEM_SPR_W; sx++) {
-                row[sx]             = C(0, 0, 0);
-                row[WHITE_OFF + sx] = C(255, 255, 255);
-            }
-        }
-        drawCloneHeroGemProcedural(g_gemBakeScratch, (float)GEM_ANCHOR_X, (float)GEM_ANCHOR_Y,
-                                   GEM_REF_RX, GEM_REF_RY, laneCol, isHopo, isStarPower, isMissed);
-        drawCloneHeroGemProcedural(g_gemBakeScratch, (float)(WHITE_OFF + GEM_ANCHOR_X), (float)GEM_ANCHOR_Y,
-                                   GEM_REF_RX, GEM_REF_RY, laneCol, isHopo, isStarPower, isMissed);
-
-        uint32_t* dstSpr = g_gemSpriteCache[palIdx][hopoIdx][spIdx];
-        for (int sy = 0; sy < GEM_SPR_H; sy++) {
-            const uint32_t* row = g_gemBakeScratch + (size_t)sy * W;
-            for (int sx = 0; sx < GEM_SPR_W; sx++) {
-                uint32_t pB = row[sx];
-                uint32_t pW = row[WHITE_OFF + sx];
-                int invA = ((int)((pW >> 16) & 0xFF) - (int)((pB >> 16) & 0xFF) +
-                            (int)((pW >> 8)  & 0xFF) - (int)((pB >> 8)  & 0xFF) +
-                            (int)(pW & 0xFF)         - (int)(pB & 0xFF)) / 3;
-                invA = std::clamp(invA, 0, 255);
-                dstSpr[sy * GEM_SPR_W + sx] = ((uint32_t)invA << 24) | (pB & 0x00FFFFFFu);
-            }
-        }
+        bakeSpriteSupersampled(g_gemSpriteCache[palIdx][hopoIdx][spIdx], GEM_SPR_W, GEM_SPR_H,
+            [&](uint32_t* buf, float offX) {
+                drawCloneHeroGemProcedural(buf, offX + 2.0f * GEM_ANCHOR_X, 2.0f * GEM_ANCHOR_Y,
+                                           2.0f * GEM_REF_RX, 2.0f * GEM_REF_RY, laneCol, isHopo, isStarPower, isMissed);
+            });
         g_gemSpriteBaked[palIdx][hopoIdx][spIdx] = true;
         g_cachedLyricActiveIdx = -999;
     }
@@ -5421,6 +5410,29 @@ static void renderMenuBackdrop(uint32_t* fb, int darkenAlpha = 22) {
 #include "ui_studio.h"
 
 // ---------------------------------------------------------------- Load Song & Difficulty
+// Prepare tous les sprites des notes et des boutons de frettes pendant l'ecran de chargement (cuisson en 2x,
+// plus lente) : aucun a-coup quand une couleur ou une HOPO apparait pour la premiere fois en jeu.
+// Le dessin est fait hors ecran (x = -10000), seule la cuisson du cache a lieu.
+static void prebakeGameplaySprites(uint32_t* fb) {
+    const uint32_t laneCol[5]    = {C(22, 196, 46), C(228, 30, 42), C(245, 208, 12), C(30, 118, 242), C(238, 116, 14)};
+    const uint32_t laneBright[5] = {C(74, 245, 96), C(255, 82, 92), C(255, 242, 75), C(96, 175, 255), C(255, 168, 56)};
+    const float off = -10000.0f;
+    for (int c = 0; c < 6; c++) {
+        uint32_t gc = c < 5 ? laneCol[c] : C(56, 189, 248);
+        for (int hopo = 0; hopo < 2; hopo++) {
+            for (int sp = 0; sp < 2; sp++) drawCloneHeroGem(fb, off, off, 40.0f, 20.6f, gc, hopo != 0, sp != 0, false);
+            if (c == 0) drawCloneHeroGem(fb, off, off, 40.0f, 20.6f, gc, hopo != 0, false, true);
+        }
+    }
+    float radX = ((float)BOT_W / 5.0f) * 0.465f, radY = radX * 0.425f;
+    for (int l = 0; l < 5; l++) {
+        drawCloneHeroReceptor(fb, off, off, radX, radY, laneCol[l], laneBright[l], false, true, false);
+        drawCloneHeroReceptor(fb, off, off, radX, radY, laneCol[l], laneBright[l], true, true, false);
+        drawCloneHeroReceptor(fb, off, off, radX, radY, laneCol[l], laneBright[l], false, true, true);
+        drawCloneHeroReceptor(fb, off, off, radX, radY, laneCol[l], laneBright[l], false, false, false);
+    }
+}
+
 static bool startSongSession(const SongEntry& se, int diffIdx, double customStartSec, Chart& chart, Game& game) {
     // Ecran de chargement (Interface Studio) : le decodage de l audio peut prendre quelques secondes
     if (g_workFb) {
@@ -5430,6 +5442,7 @@ static bool startSongSession(const SongEntry& se, int diffIdx, double customStar
         uiTextRaw(lfb, W / 2, 470, se.title.c_str(), UI_TEXT, UIF_TITLE, UI_ALIGN_CENTER, 1500);
         uiTextRaw(lfb, W / 2, 470 + uiLineHeight(UIF_TITLE) + 8, se.artist.c_str(), UI_TEXT2, UIF_BODY, UI_ALIGN_CENTER, 1500);
         flip();
+        prebakeGameplaySprites(g_workFb);
     }
     g_appState.store(STATE_TRACKLIST);
 
@@ -9251,11 +9264,26 @@ int main() {
         float hitLaneW = (float)BOT_W / 5.0f;
 
         // Horizontal Brushed-Chrome Strikeline Crossbar connecting all 5 receptors at the back (matches gems_2c24bf1c.jpg)
-        int barY = HIT_Y - 14;
-        hline(fb, hitX0 + 8, hitX0 + BOT_W - 8, barY - 3, 2, C(24, 30, 42));
-        hline(fb, hitX0 + 8, hitX0 + BOT_W - 8, barY - 1, 2, C(226, 232, 240));
-        hline(fb, hitX0 + 8, hitX0 + BOT_W - 8, barY + 1, 2, C(120, 132, 148));
-        hline(fb, hitX0 + 8, hitX0 + BOT_W - 8, barY + 3, 2, C(16, 20, 28));
+        // Tube chrome : degrade cylindrique (reflet en haut), bords haut / bas lisses, extremites fondues
+        {
+            const float barCy = (float)(HIT_Y - 14), barR = 4.6f;
+            const int bx0 = hitX0 + 8, bx1 = hitX0 + BOT_W - 8;
+            for (int py = (int)std::floor(barCy - barR - 1.0f); py <= (int)std::ceil(barCy + barR + 1.0f); py++) {
+                float t = ((float)py + 0.5f - barCy) / barR;              // -1 haut .. +1 bas
+                float cov = std::clamp((barR + 0.5f) - std::fabs((float)py + 0.5f - barCy), 0.0f, 1.0f);
+                if (cov <= 0.0f) continue;
+                float tc = std::clamp(t, -1.0f, 1.0f);
+                float z = std::sqrt(std::max(0.0f, 1.0f - tc * tc));
+                uint32_t c = lerpCol(C(14, 18, 28), C(150, 162, 180), (int)(z * 255.0f));
+                float spec = std::max(0.0f, 1.0f - std::fabs(tc + 0.38f) / 0.30f);
+                c = lerpCol(c, C(250, 252, 255), (int)(spec * 235.0f));
+                if (tc > 0.55f) c = lerpCol(c, C(8, 10, 16), (int)((tc - 0.55f) / 0.45f * 200.0f));
+                for (int px = bx0; px < bx1; px++) {
+                    float endFade = std::min(1.0f, std::min((float)(px - bx0), (float)(bx1 - 1 - px)) / 6.0f);
+                    blendPx(fb, px, py, c, (int)(cov * endFade * 255.0f));
+                }
+            }
+        }
 
         // Pass A: Sustain Ribbons (with Whammy Sinusoidal Wiggle, Wide Fretboard Illumination & Plasma Core)
         bool activeSustainLane[5] = {false, false, false, false, false};
