@@ -5397,9 +5397,108 @@ static void drawThemeElemPreview(uint32_t* fb, int x, int y, int w, int h, int r
             drawCloneHeroReceptor(fb, laneX(l), yy, rx, rx * 0.425f, lc[l], lb[l], l == heldLane, true, l == hitLane);
         }
     };
-    if (row == 0) {                                     // theme de jeu : notes et boutons ensemble
-        drawNotes(y + h * 0.33f);
-        drawFrets(y + h * 0.72f, 1, (int)(t * 2.0) % 5);
+    if (row == 0) {
+        // Theme de jeu : mini-partie en boucle avec tous les elements choisis (decor, piste, notes, trainee,
+        // boutons, hit effect, jauges, multiplicateur)
+        // 1. Decor : vignette du decor de scene du theme, sinon degrade sombre
+        drawThemeElemPreview(fb, x, y, w, h, 1 + TE_STAGE);
+        // 2. Piste en perspective
+        const float top = y + 46.0f, hitY = y + h - 58.0f;
+        const float topW = w * 0.30f, botW = w * 0.74f;
+        auto widthAt = [&](float p) { return topW + (botW - topW) * p; };
+        auto yAt = [&](float p) { return top + (hitY - top) * p; };
+        auto laneAt = [&](int l, float p) { return cx + ((l + 0.5f) / 5.0f - 0.5f) * widthAt(p); };
+        const NoteTheme& tt = TH(TE_TRACK);
+        for (int py = (int)top; py <= (int)hitY + 24 && py < y + h - 8; py++) {
+            float p = (py - top) / (hitY - top);
+            float wd = widthAt(p), xl = cx - wd * 0.5f, v = std::clamp(p, 0.0f, 1.0f);
+            for (int px = (int)xl; px < (int)(xl + wd); px++) blendPx(fb, px, py, C(24, 22, 30), 235);
+            if (tt.centerLines.ok()) themeDrawRowStrip(fb, tt.centerLines, py, xl, xl + wd, v, 256);
+            else for (int l = 0; l < 5; l++) blendPx(fb, (int)(xl + (l + 0.5f) * wd / 5.0f), py, C(150, 160, 178), 170);
+            if (tt.sideBars.ok()) {
+                float f = tt.sideBarsEdge, R = wd / std::max(0.2f, 1.0f - 2.0f * f);
+                themeDrawRowStrip(fb, tt.sideBars, py, xl - f * R, xl + wd + f * R, v, 256);
+            } else {
+                int rw = 3 + (int)(4 * p);
+                for (int k = 0; k < rw; k++) { blendPx(fb, (int)xl - rw + k, py, C(160, 170, 188), 255); blendPx(fb, (int)(xl + wd) + k, py, C(160, 170, 188), 255); }
+            }
+        }
+        // Barres de mesure qui defilent
+        const double loop = 2.0, travel = 1.1;
+        double tl = fmod(t, loop);
+        for (int b = 0; b < 4; b++) {
+            double bt = b * 0.5;
+            double ph = fmod(tl - bt + loop, loop);
+            if (ph > travel) continue;
+            float p = (float)(ph / travel);
+            float wd = widthAt(p);
+            const ThemeSheet& bs = (b % 2 == 0) ? tt.bpmMeasure : tt.bpmBeat;
+            if (bs.ok()) themeDrawBeatLine(fb, bs, cx - wd * 0.5f, cx + wd * 0.5f, yAt(p) - 1.5f, 2.0f + 2.0f * p, 170);
+            else hlineAlphaAA(fb, (int)(cx - wd * 0.5f), (int)(cx + wd * 0.5f), yAt(p) - 1.0f, 2.0f, C(200, 208, 220), 120);
+        }
+        // 3. Notes : motif de 8 notes en 2 s, dont une note longue (bleue, 0,45 s)
+        const int lanes[8] = { 0, 1, 2, 1, 3, 2, 4, 2 };
+        double lastHit[5] = { -9, -9, -9, -9, -9 };
+        for (int i = 0; i < 8; i++) {
+            double nt = i * 0.25;
+            double ph = fmod(tl - nt + loop, loop);           // temps depuis l'apparition
+            if (ph >= travel && ph - travel < 0.40) lastHit[lanes[i]] = std::max(lastHit[lanes[i]], ph - travel);
+        }
+        // Trainee de la note longue (n 4)
+        {
+            double ph = fmod(tl - 4 * 0.25 + loop, loop);
+            const double sus = 0.45;
+            if (ph < travel + sus) {
+                float pHead = (float)std::min(1.0, ph / travel), pTail = (float)std::max(0.0, (ph - sus) / travel);
+                for (int py = (int)yAt(pTail); py < (int)yAt(pHead); py++) {
+                    float p = (py - top) / (hitY - top);
+                    float lx = laneAt(3, p), tw = widthAt(p) / 5.0f * 0.28f;
+                    float endV = (py - (int)yAt(pTail) < 8) ? (float)(py - (int)yAt(pTail) + 1) / 8.0f : 0.0f;
+                    if (!themeTailRow(fb, 4, py, lx - tw, lx + tw, endV))
+                        for (int px = (int)(lx - tw * 0.6f); px <= (int)(lx + tw * 0.6f); px++) blendPx(fb, px, py, lb[3], 210);
+                }
+            }
+        }
+        // 4. Boutons (allumes au moment de la note), puis notes par-dessus
+        for (int l = 0; l < 5; l++) {
+            float rx = botW / 5.0f * 0.465f;
+            bool hit = g_fretHitLight && lastHit[l] >= 0 && lastHit[l] < 0.25;
+            drawCloneHeroReceptor(fb, laneAt(l, 1.0f), hitY, rx, rx * 0.425f, lc[l], lb[l], false, true, hit);
+        }
+        for (int i = 0; i < 8; i++) {
+            double ph = fmod(tl - i * 0.25 + loop, loop);
+            if (ph >= travel) continue;
+            float p = (float)(ph / travel);
+            float rx = widthAt(p) / 5.0f * 0.385f;
+            g_themeGemLaneHint = lanes[i];
+            drawCloneHeroGem(fb, laneAt(lanes[i], p), yAt(p), rx, rx * 0.515f, lc[lanes[i]], i == 3 || i == 5, i == 6, false);
+        }
+        // 5. Hit effect sur chaque bouton touche
+        for (int l = 0; l < 5; l++) {
+            double age = lastHit[l];
+            if (age < 0 || age > 0.38) continue;
+            if (!themeDrawHitFlame(fb, laneAt(l, 1.0f), hitY, botW / 5.0f, age, lb[l]))
+                drawReceptorHitFlame(fb, laneAt(l, 1.0f), hitY, age, false, lc[l], lb[l], t, l);
+        }
+        // 6. Jauges et multiplicateur
+        float rock = 0.55f + 0.35f * (float)sin(t * 0.7), sp = 0.5f + 0.5f * (float)sin(t * 0.5);
+        if (!themeDrawRockMeter(fb, x + 52.0f, y + h * 0.50f, 88.0f, rock)) {
+            uiRoundRect(fb, x + 22, y + (int)(h * 0.42f), 14, (int)(h * 0.40f), 7, C(20, 26, 40));
+            int fh = (int)(h * 0.40f * rock);
+            uiRoundRect(fb, x + 23, y + (int)(h * 0.82f) - fh, 12, fh, 6, rock < 0.55f ? C(250, 204, 21) : C(16, 185, 129));
+        }
+        if (!themeDrawSpLights(fb, [&](float) { return (float)(x + w - 30); }, y + h * 0.42f, y + h * 0.84f, sp, false)) {
+            uiRoundRect(fb, x + w - 36, y + (int)(h * 0.42f), 14, (int)(h * 0.40f), 7, C(20, 26, 40));
+            int fh = (int)(h * 0.40f * sp);
+            uiRoundRect(fb, x + w - 35, y + (int)(h * 0.82f) - fh, 12, fh, 6, C(14, 165, 233));
+        }
+        int m = 1 + (int)fmod(t * 0.5, 4.0);
+        if (!themeDrawMultiplier(fb, x + w - 52.0f, y + 58.0f, m, false, 0.55f)) {
+            fillEllipseAA(fb, x + w - 46.0f, y + 46.0f, 28, 28, C(242, 248, 255));
+            fillEllipseAA(fb, x + w - 46.0f, y + 46.0f, 24, 24, C(6, 10, 22));
+            char buf[8]; snprintf(buf, sizeof(buf), "x%d", m);
+            uiTextRaw(fb, x + w - 46, y + 46 - uiLineHeight(UIF_BODY_B) / 2, buf, C(255, 255, 255), UIF_BODY_B, UI_ALIGN_CENTER);
+        }
         return;
     }
     if (row == TE_COUNT + 1) {                          // bouton allume apres une note reussie
@@ -5492,7 +5591,7 @@ static void drawThemeElemPreview(uint32_t* fb, int x, int y, int w, int h, int r
             // Vignette du decor du theme (premiere image de stages/), mise en cache
             static std::string s_name; static std::vector<uint32_t> s_thumb; static int s_tw = 0, s_th = 0;
             std::string name = themeSelBase(g_themeElemSel[TE_STAGE]);
-            if (name != s_name) {
+            if (name != s_name || (!s_thumb.empty() && (s_tw != w - 24 || s_th != h - 24))) {   // theme ou taille du cadre change
                 s_name = name; s_thumb.clear();
                 if (!name.empty()) {
                     std::string sdir = std::string(NOTE_THEMES_DIR) + "/" + name + "/stages", first;
@@ -5523,7 +5622,7 @@ static void drawThemeElemPreview(uint32_t* fb, int x, int y, int w, int h, int r
             if (!s_thumb.empty()) {
                 for (int j = 0; j < s_th; j++) memcpy(fb + (size_t)(y + 12 + j) * W + x + 12, &s_thumb[(size_t)j * s_tw], (size_t)s_tw * 4);
             } else {
-                uiText(fb, (int)cx, (int)cy - 14, "Background videos", UI_TEXT3, UIF_SMALL, UI_ALIGN_CENTER);
+                if (h < 400) uiText(fb, (int)cx, (int)cy - 14, "Background videos", UI_TEXT3, UIF_SMALL, UI_ALIGN_CENTER);   // pas dans la mini-partie
             }
             break;
         }
@@ -7190,7 +7289,8 @@ int main() {
                         uiText(fb, px + 58, py + 682, "Selected item", UI_TEXT, UIF_BODY_B);
                     } else if (g_settingsSubMenu == 6) {
                         drawStudioThemeHelp(fb, px, py, pw, settingsCursor);   // explication de la ligne selectionnee
-                        drawThemeElemPreview(fb, px + 24, py + 400, pw - 48, 340, settingsCursor);   // apercu anime
+                        if (settingsCursor == 0) drawThemeElemPreview(fb, px + 24, py + 300, pw - 48, 446, 0);   // mini-partie
+                        else drawThemeElemPreview(fb, px + 24, py + 400, pw - 48, 340, settingsCursor);   // apercu anime
                     } else if (g_settingsSubMenu == 2 || g_settingsSubMenu == 4) {
                         uiRoundRect(fb, px, py, pw, 770, 20, UI_SURF);
                         uiText(fb, px + 32, py + 28, g_settingsSubMenu == 2 ? "Highway" : "Fret test", UI_TEXT, UIF_BODY_B);

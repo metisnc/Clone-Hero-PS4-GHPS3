@@ -832,16 +832,16 @@ static bool themeDrawSpLights(uint32_t* fb, CxFn cxAt, float top, float bot, flo
 
 // Multiplicateur du theme : boitier (rockmeter.png, si c'est un boitier a anneau) et tube lumineux
 // (mult.png, 8 cases : x1, x2, x3, x4, puis x2, x4, x6, x8 pendant la Star Power)
-static bool themeDrawMultiplier(uint32_t* fb, float cx, float cy, int mult, bool spActive) {
+static bool themeDrawMultiplier(uint32_t* fb, float cx, float cy, int mult, bool spActive, float scale = 1.0f) {
     const NoteTheme& t = TH(TE_MULT);
     if (!t.multTubes.ok()) return false;
     int idx = spActive ? (mult >= 8 ? 7 : mult >= 6 ? 6 : mult >= 4 ? 5 : 4) : std::clamp(mult, 1, 4) - 1;
-    float tubeCx = cx, tubeCy = cy, tubeW = 92.0f;
+    float tubeCx = cx, tubeCy = cy, tubeW = 92.0f * scale;
     const ThemeSheet& hs = t.multHousing;
     // Le boitier a anneau (Guitar Hero III) est presque carre ; les panneaux de score (GH I / II) ne servent pas ici
     bool housing = hs.ok() && std::fabs((float)hs.h0() / hs.w0() - 0.97f) < 0.05f;
     if (housing) {
-        float hw = 150.0f, hh = hw * (float)hs.h0() / (float)hs.w0();
+        float hw = 150.0f * scale, hh = hw * (float)hs.h0() / (float)hs.w0();
         drawThemeCellExact(fb, hs, 1, 1, 0, 0, cx, cy, hw);
         tubeCx = cx + (0.475f - 0.5f) * hw;
         tubeCy = cy + (0.585f - 0.5f) * hh;
