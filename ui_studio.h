@@ -1070,16 +1070,12 @@ static void drawStudioThemeHelp(uint32_t* fb, int px, int py, int pw, int row) {
         "Studio: your background videos. Themes: a random stage picture for each song.",
         "Works with Studio and with every theme.",
     };
+    (void)studio;   // le gros plan anime montre le rendu (Studio ou theme) : la note n'est plus affichee
     if (row < 0 || row > TE_COUNT + 1) return;
-    uiRoundRect(fb, px, py, pw, 770, 20, UI_SURF);
+    // py : haut de la zone de texte (sous la mini-partie) ; titre puis explication courte
     const char* title = row == 0 ? "Game theme" : row <= TE_COUNT ? g_themeElemLabels[row - 1] : "Lit fret button on hit";
-    uiText(fb, px + 32, py + 28, title, UI_TEXT, UIF_BODY_B, UI_ALIGN_LEFT, pw - 64);
-    int y = py + 84;
-    y += uiTextWrapped(fb, px + 32, y, pw - 64, what[row], UI_TEXT2, UIF_BODY) + 24;
-    if (row == 0) return;   // ligne Theme de jeu : la place sert a la mini-partie
-    uiRoundRect(fb, px + 32, y, pw - 64, 1, 0, UI_LINE);
-    y += 24;
-    uiTextWrapped(fb, px + 32, y, pw - 64, studio[row], UI_TEXT3, UIF_SMALL);
+    uiText(fb, px + 32, py, title, UI_TEXT, UIF_BODY_B, UI_ALIGN_LEFT, pw - 64);
+    uiTextWrapped(fb, px + 32, py + 42, pw - 64, what[row], UI_TEXT2, UIF_SMALL, 4);
 }
 
 // Fond d'une ligne de reglage (seule la selection est surlignee)

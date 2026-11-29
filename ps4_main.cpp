@@ -5548,7 +5548,8 @@ static void drawThemeElemPreview(uint32_t* fb, int x, int y, int w, int h, int r
         }
         case TE_ROCK: {
             float v = 0.5f + 0.45f * (float)sin(t * 0.9);
-            if (!themeDrawRockMeter(fb, cx, y + 40.0f, 230.0f, v)) {
+            float rw = std::min(230.0f, h * 1.05f);   // cadran adapte a la hauteur du cadre
+            if (!themeDrawRockMeter(fb, cx, cy - rw * 0.45f, rw, v)) {
                 uiRoundRect(fb, (int)cx - 14, y + 20, 28, h - 40, 14, C(20, 26, 40));
                 int fh = (int)((h - 44) * v);
                 uint32_t fc = v < 0.30f ? C(239, 68, 68) : v < 0.55f ? C(250, 204, 21) : C(16, 185, 129);
@@ -5567,7 +5568,7 @@ static void drawThemeElemPreview(uint32_t* fb, int x, int y, int w, int h, int r
         }
         case TE_MULT: {
             int m = 1 + (int)fmod(t, 4.0);
-            if (!themeDrawMultiplier(fb, cx, cy, m, false)) {
+            if (!themeDrawMultiplier(fb, cx, cy, m, false, std::min(1.0f, h / 170.0f))) {
                 fillEllipseAA(fb, cx, cy, 52, 52, C(242, 248, 255));
                 fillEllipseAA(fb, cx, cy, 47, 47, m >= 4 ? C(168, 85, 247) : m == 3 ? C(59, 130, 246) : m == 2 ? C(234, 179, 8) : C(148, 163, 184));
                 fillEllipseAA(fb, cx, cy, 41, 41, C(6, 10, 22));
@@ -5577,8 +5578,8 @@ static void drawThemeElemPreview(uint32_t* fb, int x, int y, int w, int h, int r
             break;
         }
         case TE_FLAMES: {
-            float bigLane = w * 0.42f, rx = bigLane * 0.465f;
-            float by = y + h * 0.66f;
+            float bigLane = std::min(w * 0.42f, h * 0.42f), rx = bigLane * 0.465f;
+            float by = y + h * 0.80f;
             double age = fmod(t, 0.8);
             drawCloneHeroReceptor(fb, cx, by, rx, rx * 0.425f, lc[2], lb[2], false, true, age < 0.25);
             if (age <= 0.38 && !themeDrawHitFlame(fb, cx, by, bigLane, age, lb[2]))
@@ -7303,9 +7304,12 @@ int main() {
                         uiRoundRect(fb, px + 32, py + 680, 5, 36, 2, uiAccent());
                         uiText(fb, px + 58, py + 682, "Selected item", UI_TEXT, UIF_BODY_B);
                     } else if (g_settingsSubMenu == 6) {
-                        drawStudioThemeHelp(fb, px, py, pw, settingsCursor);   // explication de la ligne selectionnee
-                        if (settingsCursor == 0) drawThemeElemPreview(fb, px + 24, py + 316, pw - 48, 430, 0);   // mini-partie
-                        else drawThemeElemPreview(fb, px + 24, py + 400, pw - 48, 340, settingsCursor);   // apercu anime
+                        // 2 en 1 : mini-partie avec tous les choix en haut, puis la ligne selectionnee
+                        // (titre, explication courte et gros plan anime de l'element)
+                        uiRoundRect(fb, px, py, pw, 770, 20, UI_SURF);
+                        drawThemeElemPreview(fb, px + 20, py + 20, pw - 40, 330, 0);
+                        drawStudioThemeHelp(fb, px, py + 372, pw, settingsCursor);
+                        if (settingsCursor > 0) drawThemeElemPreview(fb, px + 20, py + 556, pw - 40, 194, settingsCursor);
                     } else if (g_settingsSubMenu == 2 || g_settingsSubMenu == 4) {
                         uiRoundRect(fb, px, py, pw, 770, 20, UI_SURF);
                         uiText(fb, px + 32, py + 28, g_settingsSubMenu == 2 ? "Highway" : "Fret test", UI_TEXT, UIF_BODY_B);
