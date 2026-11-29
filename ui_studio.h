@@ -219,8 +219,8 @@ static void uiSongStats(uint32_t* fb, int x, int y, int w, const SongEntry& s) {
 }
 
 // ---------------------------------------------------------------- Logo (PNG integre, decode une fois)
-// Dessine le logo avec son alpha ; renvoie sa hauteur (0 si le decodage a echoue).
-static int uiDrawLogo(uint32_t* fb, int x, int y) {
+// Pixels RGBA du logo, decodes une seule fois (nullptr si le decodage a echoue)
+static const unsigned char* uiLogoPixels(int* w, int* h) {
     static unsigned char* s_px = nullptr;
     static int s_w = 0, s_h = 0;
     static bool s_tried = false;
@@ -229,7 +229,16 @@ static int uiDrawLogo(uint32_t* fb, int x, int y) {
         int ch = 0;
         s_px = stbi_load_from_memory(g_logoPng, (int)g_logoPngLen, &s_w, &s_h, &ch, 4);
     }
+    *w = s_w; *h = s_h;
+    return s_px;
+}
+
+// Dessine le logo avec son alpha, centre sur cx ; renvoie sa hauteur (0 si le decodage a echoue).
+static int uiDrawLogo(uint32_t* fb, int cx, int y) {
+    int s_w = 0, s_h = 0;
+    const unsigned char* s_px = uiLogoPixels(&s_w, &s_h);
     if (!s_px) return 0;
+    int x = cx - s_w / 2;
     for (int j = 0; j < s_h; j++) {
         int py = y + j;
         if ((unsigned)py >= (unsigned)H) continue;
@@ -248,32 +257,74 @@ static int uiDrawLogo(uint32_t* fb, int x, int y) {
 }
 
 // ---------------------------------------------------------------- Menu principal
-static void drawStudioMainMenu(uint32_t* fb, const std::vector<SongEntry>& catalog, int selectedSong, int cursor) {
+// Menu d'accueil : 4 entrees ; "Boutiques" ouvre un sous-menu (Enchor.us, Rhythmverse, fonds animes)
+static const int MAIN_MENU_ITEMS = 4;      // 0 Partie rapide, 1 Boutiques, 2 Reglages, 3 Quitter
+static const int MAIN_MENU_STORES = 1;
+static const int STORE_SUBMENU_ITEMS = 3;  // 0 Enchor.us, 1 Rhythmverse, 2 Fonds animes
+
+static void drawStudioMainMenu(uint32_t* fb, const std::vector<SongEntry>& catalog, int selectedSong, int cursor,
+                               bool subOpen = false, int subCursor = 0) {
     uiPageBackground(fb);
 
-    // En-tete : logo + edition + etat de la guitare (texte "Clone Hero" si le logo ne se charge pas)
-    int logoH = uiDrawLogo(fb, UI_MARGIN - 6, 34);
-    if (logoH > 0) {
-        uiText(fb, UI_MARGIN, 34 + logoH + 8, "PS4 GUITAR EDITION", uiAccent(), UIF_SMALL_B);
-    } else {
-        uiText(fb, UI_MARGIN, 84, "Clone Hero", UI_TEXT, UIF_TITLE);
-        uiText(fb, UI_MARGIN + 4, 84 + uiLineHeight(UIF_TITLE), "PS4 GUITAR EDITION", uiAccent(), UIF_SMALL_B);
+    // En-tete : logo et edition centres l'un sur l'autre, etat de la guitare a droite
+    {
+        const char* edition = "PS4 GUITAR EDITION";
+        int edW = uiTextWidth(edition, UIF_SMALL_B);
+        int lw = 0, lh = 0;
+        uiLogoPixels(&lw, &lh);
+        int colW = std::max(edW, lw);
+        int cx = UI_MARGIN + colW / 2;
+        int logoH = uiDrawLogo(fb, cx, 30);
+        if (logoH > 0) {
+            uiText(fb, cx, 30 + logoH + 8, edition, uiAccent(), UIF_SMALL_B, UI_ALIGN_CENTER);
+        } else {
+            uiText(fb, UI_MARGIN, 84, "Clone Hero", UI_TEXT, UIF_TITLE);
+            uiText(fb, UI_MARGIN + 4, 84 + uiLineHeight(UIF_TITLE), edition, uiAccent(), UIF_SMALL_B);
+        }
     }
     uiGuitarStatus(fb, W - UI_MARGIN, 100);
 
-    // Menu : titres seuls, seule l'entree selectionnee est surlignee
-    const char* titles[6] = { "Quickplay", "Enchor.us store", "Rhythmverse store",
-                              "Animated backgrounds", "Settings", "Quit" };
-    const int menuX = UI_MARGIN - 24, menuY = 250, rowH = 86, menuW = 620;
-    for (int i = 0; i < 6; i++) {
-        int y = menuY + i * rowH;
-        bool sel = (i == cursor);
+    // Menu : titres seuls, seule l'entree selectionnee est surlignee ; sous-menu des boutiques deplie en retrait
+    const char* titles[MAIN_MENU_ITEMS] = { "Quickplay", "Stores", "Settings", "Quit" };
+    const char* subTitles[STORE_SUBMENU_ITEMS] = { "Enchor.us store", "Rhythmverse store", "Animated backgrounds" };
+    const int menuX = UI_MARGIN - 24, menuW = 620, rowH = 86, subRowH = 66;
+    int y = 250;
+    for (int i = 0; i < MAIN_MENU_ITEMS; i++) {
+        bool sel = (i == cursor) && !(subOpen && i == MAIN_MENU_STORES);
+        bool parentOfOpen = subOpen && i == MAIN_MENU_STORES;
         if (sel) {
             uiRoundRect(fb, menuX, y, menuW, rowH - 12, 14, UI_SURF_HI);
             uiRoundRect(fb, menuX, y + 18, 6, rowH - 48, 3, uiAccent());
         }
-        uiText(fb, menuX + 30, y + (rowH - 12 - uiLineHeight(UIF_HEADING)) / 2, titles[i], sel ? UI_TEXT : UI_TEXT2,
-               UIF_HEADING, UI_ALIGN_LEFT, menuW - 50);
+        uiText(fb, menuX + 30, y + (rowH - 12 - uiLineHeight(UIF_HEADING)) / 2, titles[i],
+               (sel || parentOfOpen) ? UI_TEXT : UI_TEXT2, UIF_HEADING, UI_ALIGN_LEFT, menuW - 90);
+        if (i == MAIN_MENU_STORES) {
+            // Chevron : > ferme, v ouvert
+            int chx = menuX + menuW - 44, chy = y + (rowH - 12) / 2;
+            uint32_t chc = (sel || parentOfOpen) ? UI_TEXT2 : UI_TEXT3;
+            // 3 points du chevron, relies par des segments epais (points ronds tous les pixels)
+            int px[3], py[3];
+            if (parentOfOpen) { px[0] = chx - 8; py[0] = chy - 4; px[1] = chx; py[1] = chy + 4; px[2] = chx + 8; py[2] = chy - 4; }
+            else              { px[0] = chx - 4; py[0] = chy - 8; px[1] = chx + 4; py[1] = chy; px[2] = chx - 4; py[2] = chy + 8; }
+            for (int sgm = 0; sgm < 2; sgm++)
+                for (int k = 0; k <= 12; k++)
+                    uiDot(fb, px[sgm] + (px[sgm + 1] - px[sgm]) * k / 12, py[sgm] + (py[sgm + 1] - py[sgm]) * k / 12, 2, chc);
+        }
+        y += rowH;
+        if (parentOfOpen) {
+            for (int j = 0; j < STORE_SUBMENU_ITEMS; j++) {
+                bool ssel = (j == subCursor);
+                int sx = menuX + 40;
+                if (ssel) {
+                    uiRoundRect(fb, sx, y, menuW - 40, subRowH - 10, 12, UI_SURF_HI);
+                    uiRoundRect(fb, sx, y + 14, 5, subRowH - 38, 3, uiAccent());
+                }
+                uiText(fb, sx + 28, y + (subRowH - 10 - uiLineHeight(UIF_BODY_B)) / 2, subTitles[j],
+                       ssel ? UI_TEXT : UI_TEXT2, UIF_BODY_B, UI_ALIGN_LEFT, menuW - 100);
+                y += subRowH;
+            }
+            y += 8;
+        }
     }
 
     // Vitrine : morceau selectionne (pochette, titre, artiste, records)
@@ -306,7 +357,9 @@ static void drawStudioMainMenu(uint32_t* fb, const std::vector<SongEntry>& catal
 
     // Pied de page : aides + version
     static const UiHint hints[] = { {'X', "Select"}, {'U', "Navigate"}, {'S', "Change background"} };
-    uiHintBar(fb, UI_MARGIN, H - 92, hints, 3);
+    static const UiHint subHints[] = { {'X', "Select"}, {'U', "Navigate"}, {'O', "Back"} };
+    if (subOpen) uiHintBar(fb, UI_MARGIN, H - 92, subHints, 3);
+    else         uiHintBar(fb, UI_MARGIN, H - 92, hints, 3);
     uiText(fb, W - UI_MARGIN, H - 84, BUILD_FULL_STR, UI_TEXT3, UIF_SMALL, UI_ALIGN_RIGHT);
 }
 

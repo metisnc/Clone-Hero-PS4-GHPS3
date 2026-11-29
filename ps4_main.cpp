@@ -5746,6 +5746,8 @@ int main() {
     const uint32_t bright[6] = {C(74, 245, 96), C(255, 82, 92), C(255, 242, 75), C(96, 175, 255), C(255, 168, 56), C(216, 115, 255)};
 
     int mainMenuCursor = 0;
+    bool mainSubOpen = false;   // sous-menu "Boutiques" deplie (reste ouvert au retour d'une boutique)
+    int mainSubCursor = 0;
     const char* mainMenuLabels[6] = {
         "QUICKPLAY", "ENCHOR.US SONG STORE", "RHYTHMVERSE SONG STORE", "MYLIVEWALLPAPERS BG STORE", "SETTINGS & CALIBRATION", "QUIT"
     };
@@ -5789,36 +5791,46 @@ int main() {
             ensureMenuBackdropVideoOpen(false);
 
             int stickY = g_stickYDelta.exchange(0);
-            if ((pressed & ORBIS_PAD_BUTTON_UP) || stickY < 0) {
-                mainMenuCursor = (mainMenuCursor - 1 + 6) % 6;
+            // Sous-menu "Boutiques" ouvert : haut / bas dans le sous-menu, O pour revenir, X pour ouvrir l'entree
+            // (action 1 = Enchor.us, 2 = Rhythmverse, 3 = fonds animes, comme avant la refonte du menu)
+            int menuAction = -1;
+            if (mainSubOpen) {
+                if ((pressed & ORBIS_PAD_BUTTON_UP) || stickY < 0)   mainSubCursor = (mainSubCursor - 1 + STORE_SUBMENU_ITEMS) % STORE_SUBMENU_ITEMS;
+                if ((pressed & ORBIS_PAD_BUTTON_DOWN) || stickY > 0) mainSubCursor = (mainSubCursor + 1) % STORE_SUBMENU_ITEMS;
+                if (pressed & ORBIS_PAD_BUTTON_CIRCLE) mainSubOpen = false;
+                else if (pressed & ORBIS_PAD_BUTTON_CROSS) menuAction = 1 + mainSubCursor;
+            } else {
+                if ((pressed & ORBIS_PAD_BUTTON_UP) || stickY < 0)   mainMenuCursor = (mainMenuCursor - 1 + MAIN_MENU_ITEMS) % MAIN_MENU_ITEMS;
+                if ((pressed & ORBIS_PAD_BUTTON_DOWN) || stickY > 0) mainMenuCursor = (mainMenuCursor + 1) % MAIN_MENU_ITEMS;
+                if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
+                    g_selectedBgDropdownIdx = 0; // Switch to next random video
+                    ensureMenuBackdropVideoOpen(true);
+                }
+                if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+                    if (mainMenuCursor == MAIN_MENU_STORES) { mainSubOpen = true; }
+                    else menuAction = (mainMenuCursor == 0) ? 0 : (mainMenuCursor == 2) ? 4 : 5;
+                }
             }
-            if ((pressed & ORBIS_PAD_BUTTON_DOWN) || stickY > 0) {
-                mainMenuCursor = (mainMenuCursor + 1) % 6;
-            }
-            if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
-                g_selectedBgDropdownIdx = 0; // Switch to next random video
-                ensureMenuBackdropVideoOpen(true);
-            }
-            if (pressed & ORBIS_PAD_BUTTON_CROSS) {
-                if (mainMenuCursor == 0) {
+            if (menuAction >= 0) {
+                if (menuAction == 0) {
                     if (catalog.empty() || g_catalogDirty.exchange(false)) catalog = discoverSongs();
                     showDiffModal = false;
                     g_appState.store(STATE_TRACKLIST);
                     flip();
                     continue;
-                } else if (mainMenuCursor == 1) {
+                } else if (menuAction == 1) {
                     initBridgeDefaultCatalog();
                     refreshBridgeInstalledFlags();
                     g_appState.store(STATE_BRIDGE_STORE);
                     flip();
                     continue;
-                } else if (mainMenuCursor == 2) {
+                } else if (menuAction == 2) {
                     initRhythmverseDefaultCatalog();
                     refreshRhythmverseInstalledFlags();
                     g_appState.store(STATE_RHYTHMVERSE_STORE);
                     flip();
                     continue;
-                } else if (mainMenuCursor == 3) {
+                } else if (menuAction == 3) {
                     initMlwCuratedCatalog();
                     refreshMlwInstalledFlags();
                     ensureMlwPreviewWorkerRunning();
@@ -5826,13 +5838,13 @@ int main() {
                     g_appState.store(STATE_MYLIVEWALLPAPERS_STORE);
                     flip();
                     continue;
-                } else if (mainMenuCursor == 4) {
+                } else if (menuAction == 4) {
                     g_remapListeningLane = -1;
                     g_appState.store(STATE_SETTINGS);
                     settingsCursor = 0;
                     flip();
                     continue;
-                } else if (mainMenuCursor == 5) {
+                } else if (menuAction == 5) {
                     // Clean Orbis OS shutdown: stop audio & decode threads, close handles, and return to PS4 dashboard without crashing
                     saveUserSettings();
                     saveSongPlayStats();
@@ -5853,7 +5865,7 @@ int main() {
             }
 
             // Interface Studio : menu, vitrine du morceau selectionne, aides (ui_studio.h)
-            drawStudioMainMenu(fb, catalog, selectedSong, mainMenuCursor);
+            drawStudioMainMenu(fb, catalog, selectedSong, mainMenuCursor, mainSubOpen, mainSubCursor);
 
             flip();
             continue;

@@ -441,6 +441,7 @@ static const TrEntry g_trFr[] = {
     // ---------------------------------------------------------------- Interface Studio : menu principal
     { "PS4 GUITAR EDITION", "ÉDITION GUITARE PS4" },
     { "Quickplay", "Partie rapide" },
+    { "Stores", "Boutiques" },
     { "Enchor.us store", "Boutique Enchor.us" },
     { "Rhythmverse store", "Boutique Rhythmverse" },
     { "Animated backgrounds", "Fonds animés" },
@@ -456,7 +457,7 @@ static const TrEntry g_trFr[] = {
     { "No songs yet", "Aucun morceau pour l'instant" },
     { "Add songs to /data/GH or use a store", "Ajoute des morceaux dans /data/GH ou passe par une boutique" },
     { "Not played yet", "Pas encore joué" },
-    { "Best score", "Meilleur score" },
+    { "Best score", "Record" },
     { "Accuracy", "Précision" },
     { "Plays", "Parties" },
     { "USB guitar connected", "Guitare USB connectée" },
