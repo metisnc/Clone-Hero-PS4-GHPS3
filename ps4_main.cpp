@@ -380,6 +380,23 @@ static void hlineAlpha(uint32_t* fb, int x0, int x1, int y, int thick, uint32_t 
     rectAlpha(fb, x0, y - thick / 2, x1 - x0, thick, c, alpha256);
 }
 
+// Point a position horizontale fractionnaire : reparti sur les 2 pixels voisins (lignes en biais sans escalier)
+static inline void blendPxSubX(uint32_t* fb, float x, int y, uint32_t col, int alpha256) {
+    int ix = (int)std::floor(x);
+    float f = x - (float)ix;
+    blendPx(fb, ix,     y, col, (int)(alpha256 * (1.0f - f)));
+    blendPx(fb, ix + 1, y, col, (int)(alpha256 * f));
+}
+
+// Ligne horizontale a position et epaisseur fractionnaires : les lignes qui defilent glissent sans sauter d'un pixel
+static void hlineAlphaAA(uint32_t* fb, int x0, int x1, float yTop, float thick, uint32_t c, int alpha256) {
+    float yBot = yTop + thick;
+    for (int r = (int)std::floor(yTop); r < (int)std::ceil(yBot); r++) {
+        float cov = std::min((float)r + 1.0f, yBot) - std::max((float)r, yTop);
+        if (cov > 0.0f) rectAlpha(fb, x0, r, x1 - x0, 1, c, (int)(alpha256 * cov));
+    }
+}
+
 static void vlineAlpha(uint32_t* fb, int x, int y0, int y1, int thick, uint32_t c, int alpha256) {
     rectAlpha(fb, x - thick / 2, y0, thick, y1 - y0, c, alpha256);
 }
@@ -1372,6 +1389,10 @@ static void drawHsvColorSquareCard(uint32_t* fb, int cardX, int cardY, int cardW
 //   - Overlapping 5-pointed Gold Star rating badge with smooth vertical fill
 //   - Attached lower compartment with Multiplier (1x..8x), 10-note streak progress
 //     arc/dots, Full Combo (FC) gold crown ring, and 4-cell digital combo odometer
+// Centre, valeur et couleur de la bulle du multiplicateur (le texte est dessine dans ui_studio.h)
+static int g_multOrbCx = 0, g_multOrbCy = 0, g_multOrbValue = 1;
+static uint32_t g_multOrbGlow = 0;
+
 static void drawCloneHeroScoreBoxHUD(uint32_t* fb, const Game& g, const Chart& chart, double now) {
     (void)chart;
     // High-framerate kinetic animation state for odometer roll, combo hit-pulse, and smooth rail gauges
@@ -1739,11 +1760,11 @@ static void drawCloneHeroScoreBoxHUD(uint32_t* fb, const Game& g, const Chart& c
     fillEllipseAA(fb, orbCx, orbCy + 9.0f, orbR - 10.5f, (orbR - 10.5f) * 0.65f, multOrbCol, 175);
     fillEllipseAA(fb, orbCx - 7.5f, orbCy - 13.0f, 15.0f, 8.0f, C(255, 255, 255), 155);
 
-    char multNumStr[8];
-    snprintf(multNumStr, sizeof(multNumStr), "%d", mult);
-    drawTextHD(fb, (int)orbCx - 22, (int)orbCy - 10, "x", multGlowCol, false);
-    drawTextHD(fb, (int)orbCx - 3,  (int)orbCy - 19, multNumStr, C(0, 0, 0), true);
-    drawTextHD(fb, (int)orbCx - 5,  (int)orbCy - 21, multNumStr, C(255, 255, 255), true);
+    // Le texte "x2" est ecrit par drawStudioMultiplierText (ui_studio.h, police lissee), juste apres ce HUD
+    g_multOrbCx = (int)orbCx;
+    g_multOrbCy = (int)orbCy;
+    g_multOrbValue = mult;
+    g_multOrbGlow = multGlowCol;
 
     // 4. Cadre du score : dessine par drawStudioGameScore (ui_studio.h), appele apres ce HUD
 }
@@ -2331,8 +2352,12 @@ static void buildStageCaches(const char* songBgPath = nullptr, int theme = 0) {
             double p = (double)(y - HORIZON_Y) / (double)(HIT_Y - HORIZON_Y);
             double pClamped = std::clamp(p, 0.0, 1.35);
             float vTex = std::clamp((float)(y - HORIZON_Y) / (float)(H - 1 - HORIZON_Y), 0.0f, 1.0f);
-            int curW = TOP_W + (int)((BOT_W - TOP_W) * p);
-            int curX0 = (W - curW) / 2;
+            // Bord exact (fractionnaire) : le pixel du bord exterieur est melange selon sa couverture
+            float curWf = (float)(TOP_W + (BOT_W - TOP_W) * p);
+            float x0f = ((float)W - curWf) * 0.5f;
+            int curX0 = (int)std::ceil(x0f);
+            int curW = W - 2 * curX0;
+            float edgeCov = (float)curX0 - x0f;   // couverture du pixel juste a l exterieur du rail (0..1)
             int railW = std::max(10, (int)(9 + 22 * p));
 
             uint32_t railOuter, railBright, railMid, railInner, railGlow, railNeonCore;
@@ -2428,6 +2453,10 @@ static void buildStageCaches(const char* songBgPath = nullptr, int theme = 0) {
                 if ((unsigned)lx < (unsigned)W) row[lx] = cRail;
                 if ((unsigned)rrx < (unsigned)W) row[rrx] = cRail;
             }
+            if (edgeCov > 0.004f) {
+                blendPx(fb, curX0 - railW - 1, y, C(6, 8, 14), (int)(edgeCov * 255.0f));
+                blendPx(fb, W - curX0 + railW, y, C(6, 8, 14), (int)(edgeCov * 255.0f));
+            }
 
             // Render Fretboard Deck (unless theme == 5 "Transparent", which keeps background/video visible!)
             float laneW = (float)curW / 5.0f;
@@ -2435,8 +2464,12 @@ static void buildStageCaches(const char* songBgPath = nullptr, int theme = 0) {
             int horizonFade256 = (p < 0.10) ? (int)((p / 0.10) * 256.0) : 256;
 
             if (theme != 5) {
-                int srcY = hasHwyTex ? std::clamp((int)(vTex * (hwyH - 1)), 0, hwyH - 1) : 0;
+                float srcYf = hasHwyTex ? vTex * (float)(hwyH - 1) : 0.0f;
+                int srcY = hasHwyTex ? std::clamp((int)srcYf, 0, hwyH - 1) : 0;
+                int srcY2 = hasHwyTex ? std::min(srcY + 1, hwyH - 1) : 0;
+                int fyTex = (int)((srcYf - (float)srcY) * 256.0f);
                 const unsigned char* texRow = hasHwyTex ? (hwyTex + (size_t)srcY * hwyW * 4) : nullptr;
+                const unsigned char* texRow2 = hasHwyTex ? (hwyTex + (size_t)srcY2 * hwyW * 4) : nullptr;
 
                 for (int dx = 0; dx < curW; dx++) {
                     int px = curX0 + dx;
@@ -2445,9 +2478,16 @@ static void buildStageCaches(const char* songBgPath = nullptr, int theme = 0) {
 
                     uint32_t c;
                     if (hasHwyTex) {
-                        int srcX = std::clamp((int)(uTex * (hwyW - 1)), 0, hwyW - 1);
-                        const unsigned char* tp = texRow + srcX * 4;
-                        c = C(tp[0], tp[1], tp[2]);
+                        float srcXf = uTex * (float)(hwyW - 1);
+                        int srcX = std::clamp((int)srcXf, 0, hwyW - 1);
+                        int srcX2 = std::min(srcX + 1, hwyW - 1);
+                        int fxTex = (int)((srcXf - (float)srcX) * 256.0f);
+                        const unsigned char* a0 = texRow + srcX * 4;
+                        const unsigned char* a1 = texRow + srcX2 * 4;
+                        const unsigned char* b0 = texRow2 + srcX * 4;
+                        const unsigned char* b1 = texRow2 + srcX2 * 4;
+                        c = lerpCol(lerpCol(C(a0[0], a0[1], a0[2]), C(a1[0], a1[1], a1[2]), fxTex),
+                                    lerpCol(C(b0[0], b0[1], b0[2]), C(b1[0], b1[1], b1[2]), fxTex), fyTex);
                     } else {
                         c = sampleProceduralHighwaySkin(theme, uTex, vTex);
                     }
@@ -2479,23 +2519,22 @@ static void buildStageCaches(const char* songBgPath = nullptr, int theme = 0) {
 
             // Anti-Aliased 3D Lane Divider Grooves with Subtle Specular Ridge (4 dividers between the 5 lanes)
             for (int div = 1; div < 5; div++) {
-                float fx = (float)curX0 + div * laneW;
-                int ix = (int)fx;
+                float fx = x0f + div * (curWf / 5.0f);
                 uint32_t divHi = spActive ? C(125, 211, 252) : C(148, 163, 184);
-                blendPx(fb, ix - 1, y, C(4, 6, 12), (int)(115 * pClamped));
-                blendPx(fb, ix,     y, divHi,       (int)((spActive ? 135 : 92) * pClamped));
-                blendPx(fb, ix + 1, y, C(4, 6, 12), (int)(115 * pClamped));
+                blendPxSubX(fb, fx - 1.0f, y, C(4, 6, 12), (int)(115 * pClamped));
+                blendPxSubX(fb, fx + 1.0f, y, C(4, 6, 12), (int)(115 * pClamped));
+                blendPxSubX(fb, fx,        y, divHi,       (int)((spActive ? 135 : 92) * pClamped));
             }
 
             // High-Resolution Sub-Pixel Anti-Aliased 3D Wound-Steel Guitar Strings
             float strHalfW = 0.90f + 1.45f * (float)pClamped;
             for (int l = 0; l < 5; l++) {
-                float sxCenter = (float)curX0 + (l + 0.5f) * laneW;
+                float sxCenter = x0f + (l + 0.5f) * (curWf / 5.0f);
                 int sx0 = (int)std::floor(sxCenter - strHalfW - 2.0f);
                 int sx1 = (int)std::ceil(sxCenter + strHalfW + 2.0f);
                 for (int px = sx0; px <= sx1; px++) {
                     if ((unsigned)px >= (unsigned)W) continue;
-                    float dist = (float)px - sxCenter;
+                    float dist = (float)px + 0.5f - sxCenter;
                     float absD = std::fabs(dist);
                     if (absD <= strHalfW) {
                         float norm = dist / strHalfW;
@@ -9175,13 +9214,13 @@ int main() {
             if (fp < 0.0 || fp > 1.25) continue;
             int curW = TOP_W + (int)((BOT_W - TOP_W) * fp);
             int curX0 = (W - curW) / 2;
-            int curY = HORIZON_Y + (int)((HIT_Y - HORIZON_Y) * fp);
+            float curYf = (float)(HORIZON_Y + (HIT_Y - HORIZON_Y) * fp);
             if (bIdx % 8 == 0) {
-                hlineAlpha(fb, curX0, curX0 + curW, curY, 3, C(210, 218, 230), 140);
+                hlineAlphaAA(fb, curX0, curX0 + curW, curYf - 1.5f, 3.0f, C(210, 218, 230), 140);
             } else if (bIdx % 2 == 0) {
-                hlineAlpha(fb, curX0, curX0 + curW, curY, 2, C(148, 163, 184), 85);
+                hlineAlphaAA(fb, curX0, curX0 + curW, curYf - 1.0f, 2.0f, C(148, 163, 184), 85);
             } else {
-                hlineAlpha(fb, curX0, curX0 + curW, curY, 1, C(100, 116, 139), 45);
+                hlineAlphaAA(fb, curX0, curX0 + curW, curYf - 0.5f, 1.0f, C(100, 116, 139), 45);
             }
         }
 
@@ -9189,15 +9228,16 @@ int main() {
         if (held != 0) {
             for (int y = HORIZON_Y; y < H; y++) {
                 double p = (double)(y - HORIZON_Y) / (double)(HIT_Y - HORIZON_Y);
-                int curW = TOP_W + (int)((BOT_W - TOP_W) * p);
-                int curX0 = (W - curW) / 2;
-                float laneW = (float)curW / 5.0f;
-                uint32_t* row = fb + (size_t)y * W;
+                float curWf = (float)(TOP_W + (BOT_W - TOP_W) * p);
+                float x0f = ((float)W - curWf) * 0.5f;
+                float halfW = 0.6f + 0.9f * (float)std::min(1.0, p);
                 for (int l = 0; l < 5; l++) {
                     if ((held >> l) & 1) {
-                        int sx = curX0 + (int)((l + 0.5f) * laneW);
-                        row[sx] = bright[l];
-                        if (p > 0.45 && sx + 1 < W) row[sx + 1] = bright[l];
+                        float sx = x0f + (l + 0.5f) * (curWf / 5.0f);
+                        for (int px = (int)std::floor(sx - halfW - 1.0f); px <= (int)std::ceil(sx + halfW + 1.0f); px++) {
+                            float cov = std::clamp(halfW + 0.5f - std::fabs((float)px + 0.5f - sx), 0.0f, 1.0f);
+                            if (cov > 0.0f) blendPx(fb, px, y, bright[l], (int)(cov * 255.0f));
+                        }
                     }
                 }
             }
@@ -9245,10 +9285,9 @@ int main() {
 
                 for (int sy = y2; sy < y1; sy++) {
                     double sp = (double)(sy - HORIZON_Y) / (double)(HIT_Y - HORIZON_Y);
-                    int sw = TOP_W + (int)((BOT_W - TOP_W) * sp);
-                    int sx0 = (W - sw) / 2;
-                    float slw = (float)sw / 5.0f;
-                    int cx = sx0 + (int)((l + 0.5f) * slw);
+                    float swf = (float)(TOP_W + (BOT_W - TOP_W) * sp);
+                    float slw = swf / 5.0f;
+                    float cxf = ((float)W - swf) * 0.5f + (l + 0.5f) * slw;   // centre exact (bords lisses)
 
                     // Clone Hero / Guitar Hero Whammy Bar Sinusoidal Wiggle on Held Extended Notes (ONLY when whammy is deflected!)
                     if (activelyHeldTail && whammyAmt > 0.02f) {
@@ -9257,34 +9296,47 @@ int main() {
                         float vibRate = 34.0f + whammyAmt * 24.0f;
                         float wiggleWave = fastSin((float)sy * 0.072f - (float)now * vibRate);
                         float whammyAmpPx = (whammyAmt * 0.30f) * slw * pinEnv;
-                        cx += (int)(wiggleWave * whammyAmpPx);
+                        cxf += wiggleWave * whammyAmpPx;
                     }
 
                     float widthScale = activelyHeldTail ? (0.225f + whammyAmt * 0.065f) : 0.145f;
-                    int halfW = std::max(4, (int)(slw * widthScale));
-                    int coreW = std::max(2, activelyHeldTail ? (int)(halfW * 0.62f) : (int)(halfW * 0.38f));
+                    float halfW = std::max(4.0f, slw * widthScale);
+                    float coreW = std::max(1.5f, activelyHeldTail ? halfW * 0.62f : halfW * 0.38f);
 
                     // Rounded tip tapering at the top end of the sustain tail (y2..y2+10)
                     if (sy - y2 < 10) {
                         float tipScale = (float)std::sqrt((float)(sy - y2 + 1) / 10.0f);
-                        halfW = std::max(2, (int)(halfW * tipScale));
-                        coreW = std::max(1, (int)(coreW * tipScale));
+                        halfW = std::max(2.0f, halfW * tipScale);
+                        coreW = std::max(1.0f, coreW * tipScale);
                     }
 
+                    // Chaque couche couvre |x - centre| < demi-largeur ; le pixel du bord est melange selon sa couverture
                     uint32_t* row = fb + (size_t)sy * W;
+                    auto span = [&](float hw, auto&& shade) {
+                        int a = std::max(0, (int)std::floor(cxf - hw)), b = std::min(W - 1, (int)std::ceil(cxf + hw));
+                        for (int px = a; px <= b; px++) {
+                            float d = std::fabs((float)px + 0.5f - cxf);
+                            float cov = std::clamp(hw - d + 0.5f, 0.0f, 1.0f);
+                            if (cov <= 0.0f) continue;
+                            uint32_t c = shade(d);
+                            row[px] = cov >= 1.0f ? c : lerpCol(row[px], c, (int)(cov * 256.0f));
+                        }
+                    };
                     if (deadTail) {
-                        for (int px = std::max(0, cx - halfW); px < std::min(W, cx + halfW); px++) {
-                            row[px] = lerpCol(row[px], tailOuter, 120);
+                        int a = std::max(0, (int)std::floor(cxf - halfW)), b = std::min(W - 1, (int)std::ceil(cxf + halfW));
+                        for (int px = a; px <= b; px++) {
+                            float cov = std::clamp(halfW - std::fabs((float)px + 0.5f - cxf) + 0.5f, 0.0f, 1.0f);
+                            if (cov > 0.0f) row[px] = lerpCol(row[px], tailOuter, (int)(120.0f * cov));
                         }
                     } else if (activelyHeldTail) {
                         // Layer 1: Wide Real-Time Fretboard Illumination Pool around Held Extended Note
-                        int glowW = std::max(halfW + 12, (int)(halfW * (3.1f + whammyAmt * 0.8f)));
-                        float invGlowSpan = 1.0f / (float)std::max(1, glowW - halfW);
-                        for (int px = std::max(0, cx - glowW); px < std::min(W, cx + glowW); px++) {
-                            int dist = std::abs(px - cx);
-                            if (dist >= halfW) {
-                                float normG = (float)(glowW - dist) * invGlowSpan;
-                                int a = (int)(normG * normG * 195.0f);
+                        float glowW = std::max(halfW + 12.0f, halfW * (3.1f + whammyAmt * 0.8f));
+                        float invGlowSpan = 1.0f / std::max(1.0f, glowW - halfW);
+                        for (int px = std::max(0, (int)(cxf - glowW)); px < std::min(W, (int)(cxf + glowW) + 1); px++) {
+                            float dist = std::fabs((float)px + 0.5f - cxf);
+                            if (dist >= halfW - 0.5f && dist < glowW) {
+                                float normG = (glowW - dist) * invGlowSpan;
+                                int a = (int)(std::min(1.0f, normG * normG) * 195.0f);
                                 row[px] = lerpCol(row[px], tailBright, a);
                             }
                         }
@@ -9293,33 +9345,27 @@ int main() {
                         float wave2 = fastCos((float)sy * 0.140f - (float)now * 68.0f);
                         float energy = 0.5f + 0.35f * wave1 + 0.15f * wave2;
                         uint32_t sheathCol = lerpCol(tailOuter, tailBright, 175 + (int)(energy * 80.0f));
-                        float invHalfW = 1.0f / (float)std::max(1, halfW);
-                        for (int px = std::max(0, cx - halfW); px < std::min(W, cx + halfW); px++) {
-                            float edgeDist = (float)std::abs(px - cx) * invHalfW;
-                            row[px] = lerpCol(sheathCol, C(255, 255, 255), (int)((1.0f - edgeDist) * 205.0f));
-                        }
+                        float invHalfW = 1.0f / halfW;
+                        span(halfW, [&](float d) {
+                            return lerpCol(sheathCol, C(255, 255, 255), (int)(std::max(0.0f, 1.0f - d * invHalfW) * 205.0f));
+                        });
                         // Layer 3: Overdriven White-Hot Plasma Core Filament
-                        for (int px = std::max(0, cx - coreW); px < std::min(W, cx + coreW); px++) {
-                            row[px] = C(255, 255, 255);
-                        }
+                        span(coreW, [&](float) { return C(255, 255, 255); });
                     } else {
                         // Approaching Sustain Note: Soft Fretboard Glow + Beveled Neon Ribbon + Bright White Filament
-                        int glowW = std::max(halfW + 6, (int)(halfW * 1.85f));
-                        for (int px = std::max(0, cx - glowW); px < std::min(W, cx + glowW); px++) {
-                            int dist = std::abs(px - cx);
-                            if (dist >= halfW) {
-                                int a = ((glowW - dist) * 95) / std::max(1, glowW - halfW);
-                                row[px] = lerpCol(row[px], tailOuter, a);
+                        float glowW = std::max(halfW + 6.0f, halfW * 1.85f);
+                        float invGlowSpan = 1.0f / std::max(1.0f, glowW - halfW);
+                        for (int px = std::max(0, (int)(cxf - glowW)); px < std::min(W, (int)(cxf + glowW) + 1); px++) {
+                            float dist = std::fabs((float)px + 0.5f - cxf);
+                            if (dist >= halfW - 0.5f && dist < glowW) {
+                                row[px] = lerpCol(row[px], tailOuter, (int)((glowW - dist) * invGlowSpan * 95.0f));
                             }
                         }
-                        float invHalfW = 1.0f / (float)std::max(1, halfW);
-                        for (int px = std::max(0, cx - halfW); px < std::min(W, cx + halfW); px++) {
-                            float edgeDist = (float)std::abs(px - cx) * invHalfW;
-                            row[px] = lerpCol(tailOuter, tailBright, (int)((1.0f - edgeDist) * 140.0f));
-                        }
-                        for (int px = std::max(0, cx - coreW); px < std::min(W, cx + coreW); px++) {
-                            row[px] = C(255, 255, 255);
-                        }
+                        float invHalfW = 1.0f / halfW;
+                        span(halfW, [&](float d) {
+                            return lerpCol(tailOuter, tailBright, (int)(std::max(0.0f, 1.0f - d * invHalfW) * 140.0f));
+                        });
+                        span(coreW, [&](float) { return C(255, 255, 255); });
                     }
                 }
             }
@@ -9356,13 +9402,18 @@ int main() {
             if (n.mask & 32) {
                 drawOpenNoteBar3D(fb, curX0, curW, curY, np, n.isStarPower || g.spActive, n.missed);
             } else {
-                float gemRx = std::max(10.0f, laneW * 0.385f);
+                // Position et taille exactes (fractionnaires) : le sprite filtre glisse sans saccade d'un pixel
+                float curWf = (float)(TOP_W + (BOT_W - TOP_W) * np);
+                float laneWf = curWf / 5.0f;
+                float x0f = ((float)W - curWf) * 0.5f;
+                float curYf = (float)(HORIZON_Y + (HIT_Y - HORIZON_Y) * np);
+                float gemRx = std::max(10.0f, laneWf * 0.385f);
                 float gemRy = std::max(6.0f, gemRx * 0.515f);
                 for (int l = 0; l < 5; l++) {
                     if (!(n.mask & (1 << l))) continue;
-                    float nx = curX0 + (l + 0.5f) * laneW;
+                    float nx = x0f + (l + 0.5f) * laneWf;
                     uint32_t gemCol = g.spActive ? C(56, 189, 248) : col[l];
-                    drawCloneHeroGem(fb, nx, (float)curY, gemRx, gemRy, gemCol, n.isHopo, n.isStarPower || g.spActive, n.missed);
+                    drawCloneHeroGem(fb, nx, curYf, gemRx, gemRy, gemCol, n.isHopo, n.isStarPower || g.spActive, n.missed);
                 }
             }
         }

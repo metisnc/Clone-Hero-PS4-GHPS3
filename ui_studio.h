@@ -751,7 +751,21 @@ static void uiToast(uint32_t* fb, const char* text, int y = 900) {
 // ---------------------------------------------------------------- Ecran de jeu (habillage uniquement)
 // La piste, les notes et les rails (jauge de rock, Star Power, serie / multiplicateur) ne changent
 // pas : seuls le cadre du score et les messages poses a cote de la piste passent en style Studio.
+// Texte de la bulle du multiplicateur ("x2") en police lissee, centre dans la bulle dessinee par le HUD
+static void drawStudioMultiplierText(uint32_t* fb) {
+    if (g_multOrbCx <= 0) return;
+    char num[8];
+    snprintf(num, sizeof(num), "%d", g_multOrbValue);
+    int wx = uiTextWidth("x", UIF_BODY_B), wn = uiTextWidth(num, UIF_TITLE);
+    int x = g_multOrbCx - (wx + 2 + wn) / 2;
+    int lhN = uiLineHeight(UIF_TITLE), lhX = uiLineHeight(UIF_BODY_B);
+    uiTextRaw(fb, x, g_multOrbCy + lhN / 2 - lhX - 2, "x", g_multOrbGlow, UIF_BODY_B);
+    uiTextRaw(fb, x + wx + 4, g_multOrbCy - lhN / 2 + 2, num, C(0, 0, 0), UIF_TITLE);
+    uiTextRaw(fb, x + wx + 2, g_multOrbCy - lhN / 2, num, C(255, 255, 255), UIF_TITLE);
+}
+
 static void drawStudioGameScore(uint32_t* fb, const Game& g) {
+    drawStudioMultiplierText(fb);
     const int x = 1468, y = 790, w = 424, h = 124;
     uiRoundRect(fb, x, y, w, h, 18, UI_BG0, 215);
     char score[32];
