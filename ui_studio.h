@@ -1043,7 +1043,7 @@ static int uiTextWrapped(uint32_t* fb, int x, int y, int w, const char* s, uint3
 // Onglet Themes : explication de chaque ligne (ce qu'elle change en jeu, et le rendu Studio)
 static void drawStudioThemeHelp(uint32_t* fb, int px, int py, int pw, int row) {
     static const char* what[TE_COUNT + 2] = {
-        "Applies one theme to every element of the game at once. You can then pick a different theme for any element below to mix them.",
+        "Applies one theme to the whole game. You can then change each element below.",
         "The notes scrolling down the highway: strummed notes, HOPOs, Star Power notes and notes during active Star Power.",
         "The 5 fret buttons at the bottom of the highway: idle, pressed, and lit when a note is hit.",
         "The two rails along the highway edges, the strings, and the beat lines that scroll with the music.",
@@ -1076,6 +1076,7 @@ static void drawStudioThemeHelp(uint32_t* fb, int px, int py, int pw, int row) {
     uiText(fb, px + 32, py + 28, title, UI_TEXT, UIF_BODY_B, UI_ALIGN_LEFT, pw - 64);
     int y = py + 84;
     y += uiTextWrapped(fb, px + 32, y, pw - 64, what[row], UI_TEXT2, UIF_BODY) + 24;
+    if (row == 0) return;   // ligne Theme de jeu : la place sert a la mini-partie
     uiRoundRect(fb, px + 32, y, pw - 64, 1, 0, UI_LINE);
     y += 24;
     uiTextWrapped(fb, px + 32, y, pw - 64, studio[row], UI_TEXT3, UIF_SMALL);

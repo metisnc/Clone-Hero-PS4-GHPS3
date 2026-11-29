@@ -790,7 +790,7 @@ static const TrEntry g_trFr[] = {
     { "Interface language", "Langue de l'interface" },
     // ---------------------------------------------------------------- onglet Themes : explications
     { "Game theme", "Thème de jeu" },
-    { "Applies one theme to every element of the game at once. You can then pick a different theme for any element below to mix them.", "Applique un thème à tous les éléments du jeu d'un coup. Tu peux ensuite choisir un autre thème pour chaque élément ci-dessous et les mélanger." },
+    { "Applies one theme to the whole game. You can then change each element below.", "Applique un thème à tout le jeu. Tu peux ensuite changer chaque élément ci-dessous." },
     { "The notes scrolling down the highway: strummed notes, HOPOs, Star Power notes and notes during active Star Power.", "Les notes qui défilent sur la piste : à gratter, HOPO, notes Star Power et notes pendant la Star Power active." },
     { "The 5 fret buttons at the bottom of the highway: idle, pressed, and lit when a note is hit.", "Les 5 boutons de frettes en bas de la piste : au repos, appuyés et allumés quand une note est touchée." },
     { "The two rails along the highway edges, the strings, and the beat lines that scroll with the music.", "Les 2 rails au bord de la piste, les cordes, et les barres de mesure qui défilent avec la musique." },

@@ -5400,8 +5400,6 @@ static void drawThemeElemPreview(uint32_t* fb, int x, int y, int w, int h, int r
     if (row == 0) {
         // Theme de jeu : mini-partie en boucle avec tous les elements choisis (decor, piste, notes, trainee,
         // boutons, hit effect, jauges, multiplicateur)
-        // 1. Decor : vignette du decor de scene du theme, sinon degrade sombre
-        drawThemeElemPreview(fb, x, y, w, h, 1 + TE_STAGE);
         // 2. Piste en perspective
         const float top = y + 46.0f, hitY = y + h - 58.0f;
         const float topW = w * 0.30f, botW = w * 0.74f;
@@ -5409,18 +5407,35 @@ static void drawThemeElemPreview(uint32_t* fb, int x, int y, int w, int h, int r
         auto yAt = [&](float p) { return top + (hitY - top) * p; };
         auto laneAt = [&](int l, float p) { return cx + ((l + 0.5f) / 5.0f - 0.5f) * widthAt(p); };
         const NoteTheme& tt = TH(TE_TRACK);
-        for (int py = (int)top; py <= (int)hitY + 24 && py < y + h - 8; py++) {
-            float p = (py - top) / (hitY - top);
-            float wd = widthAt(p), xl = cx - wd * 0.5f, v = std::clamp(p, 0.0f, 1.0f);
-            for (int px = (int)xl; px < (int)(xl + wd); px++) blendPx(fb, px, py, C(24, 22, 30), 235);
-            if (tt.centerLines.ok()) themeDrawRowStrip(fb, tt.centerLines, py, xl, xl + wd, v, 256);
-            else for (int l = 0; l < 5; l++) blendPx(fb, (int)(xl + (l + 0.5f) * wd / 5.0f), py, C(150, 160, 178), 170);
-            if (tt.sideBars.ok()) {
-                float f = tt.sideBarsEdge, R = wd / std::max(0.2f, 1.0f - 2.0f * f);
-                themeDrawRowStrip(fb, tt.sideBars, py, xl - f * R, xl + wd + f * R, v, 256);
+        // Fond fixe (decor + piste + rails + cordes) : dessine une fois, puis recopie a chaque image
+        {
+            static std::vector<uint32_t> s_bg;
+            static std::string s_key;
+            char kb[160];
+            snprintf(kb, sizeof(kb), "%s|%s|%d|%d|%p|%u", g_themeElemSel[TE_TRACK].c_str(), g_themeElemSel[TE_STAGE].c_str(),
+                     w, h, (const void*)g_themeFor[TE_TRACK], g_themeFor[TE_TRACK] ? g_themeFor[TE_TRACK]->loadedMask : 0u);
+            if (s_key != kb || s_bg.size() != (size_t)w * h) {
+            // 1. Decor : vignette du decor de scene du theme, sinon degrade sombre
+            drawThemeElemPreview(fb, x, y, w, h, 1 + TE_STAGE);
+                for (int py = (int)top; py <= (int)hitY + 24 && py < y + h - 8; py++) {
+                float p = (py - top) / (hitY - top);
+                float wd = widthAt(p), xl = cx - wd * 0.5f, v = std::clamp(p, 0.0f, 1.0f);
+                for (int px = (int)xl; px < (int)(xl + wd); px++) blendPx(fb, px, py, C(24, 22, 30), 235);
+                if (tt.centerLines.ok()) themeDrawRowStrip(fb, tt.centerLines, py, xl, xl + wd, v, 256);
+                else for (int l = 0; l < 5; l++) blendPx(fb, (int)(xl + (l + 0.5f) * wd / 5.0f), py, C(150, 160, 178), 170);
+                if (tt.sideBars.ok()) {
+                    float f = tt.sideBarsEdge, R = wd / std::max(0.2f, 1.0f - 2.0f * f);
+                    themeDrawRowStrip(fb, tt.sideBars, py, xl - f * R, xl + wd + f * R, v, 256);
+                } else {
+                    int rw = 3 + (int)(4 * p);
+                    for (int k = 0; k < rw; k++) { blendPx(fb, (int)xl - rw + k, py, C(160, 170, 188), 255); blendPx(fb, (int)(xl + wd) + k, py, C(160, 170, 188), 255); }
+                }
+            }
+                    s_bg.resize((size_t)w * h);
+                for (int jj = 0; jj < h; jj++) memcpy(&s_bg[(size_t)jj * w], fb + (size_t)(y + jj) * W + x, (size_t)w * 4);
+                s_key = kb;
             } else {
-                int rw = 3 + (int)(4 * p);
-                for (int k = 0; k < rw; k++) { blendPx(fb, (int)xl - rw + k, py, C(160, 170, 188), 255); blendPx(fb, (int)(xl + wd) + k, py, C(160, 170, 188), 255); }
+                for (int jj = 0; jj < h; jj++) memcpy(fb + (size_t)(y + jj) * W + x, &s_bg[(size_t)jj * w], (size_t)w * 4);
             }
         }
         // Barres de mesure qui defilent
@@ -7289,7 +7304,7 @@ int main() {
                         uiText(fb, px + 58, py + 682, "Selected item", UI_TEXT, UIF_BODY_B);
                     } else if (g_settingsSubMenu == 6) {
                         drawStudioThemeHelp(fb, px, py, pw, settingsCursor);   // explication de la ligne selectionnee
-                        if (settingsCursor == 0) drawThemeElemPreview(fb, px + 24, py + 300, pw - 48, 446, 0);   // mini-partie
+                        if (settingsCursor == 0) drawThemeElemPreview(fb, px + 24, py + 316, pw - 48, 430, 0);   // mini-partie
                         else drawThemeElemPreview(fb, px + 24, py + 400, pw - 48, 340, settingsCursor);   // apercu anime
                     } else if (g_settingsSubMenu == 2 || g_settingsSubMenu == 4) {
                         uiRoundRect(fb, px, py, pw, 770, 20, UI_SURF);
