@@ -1446,11 +1446,11 @@ static void drawCloneHeroScoreBoxHUD(uint32_t* fb, const Game& g, const Chart& c
         float p = (y - (float)HORIZON_Y) / (float)(HIT_Y - HORIZON_Y);
         float curWf = (float)TOP_W + (float)(BOT_W - TOP_W) * p;
         float railWf = std::max(10.0f, 9.0f + 22.0f * p);
-        float off = curWf * 0.5f + railWf + 26.0f;
+        float off = curWf * 0.5f + railWf + 32.0f;
         return right ? (float)W * 0.5f + off : (float)W * 0.5f - off;
     };
     auto drawGauge = [&](bool right, float frac, uint32_t fillCol, uint32_t hiCol, float markFrac, uint32_t markCol, float glow) {
-        const float hw = 7.0f;
+        const float hw = 11.0f;
         float fillTop = (float)railBotY - frac * (float)(railBotY - railTopY);
         for (int y = railTopY - 8; y <= railBotY + 8; y++) {
             float yc = (float)y + 0.5f;
@@ -2692,34 +2692,35 @@ static constexpr int RECEPTOR_ANCHOR_Y = 60;
 static uint32_t g_receptorSpriteCache[5][4][RECEPTOR_SPR_W * RECEPTOR_SPR_H];
 static bool     g_receptorSpriteBaked[5][4] = {};
 
-// Cuisson d'un sprite premultiplie avec sur-echantillonnage 2x : le dessin est fait en double taille sur fond
-// noir puis sur fond blanc (pour extraire l'alpha), et chaque pixel du sprite est la moyenne de 4 pixels.
-// Tous les bords (anneaux, biseaux, bracket) sont ainsi lisses, une seule fois, sans cout pendant le jeu.
-static constexpr int SPRITE_SS_MAX_H = 2 * 176;
+// Cuisson d'un sprite premultiplie avec sur-echantillonnage N x N : le dessin est fait N fois plus grand sur
+// fond noir puis sur fond blanc (pour extraire l'alpha), et chaque pixel du sprite est la moyenne de N x N pixels.
+// Tous les bords (anneaux, biseaux, ailes) sont ainsi lisses, une seule fois, sans cout pendant le jeu.
+static constexpr int SPRITE_SS_MAX_H = 3 * 176;   // notes 3x (176 lignes) ; boutons de frettes 4x (112 lignes)
 static uint32_t g_spriteBakeScratch[W * SPRITE_SS_MAX_H];
 template <typename DrawFn>
-static void bakeSpriteSupersampled(uint32_t* out, int sprW, int sprH, DrawFn draw) {
-    const int bw = 2 * sprW, bh = 2 * sprH, whiteOff = bw + 32;
+static void bakeSpriteSupersampled(uint32_t* out, int sprW, int sprH, int ss, DrawFn draw) {
+    const int bw = ss * sprW, bh = ss * sprH, whiteOff = bw + 32;
+    if (bh > SPRITE_SS_MAX_H || whiteOff + bw > W) return;
     for (int y = 0; y < bh; y++) {
         uint32_t* row = g_spriteBakeScratch + (size_t)y * W;
         for (int x = 0; x < bw; x++) { row[x] = C(0, 0, 0); row[whiteOff + x] = C(255, 255, 255); }
     }
     draw(g_spriteBakeScratch, 0.0f);
     draw(g_spriteBakeScratch, (float)whiteOff);
+    const int n = ss * ss;
     for (int sy = 0; sy < sprH; sy++) {
-        const uint32_t* r0 = g_spriteBakeScratch + (size_t)(2 * sy) * W;
-        const uint32_t* r1 = r0 + W;
         for (int sx = 0; sx < sprW; sx++) {
-            int x = 2 * sx;
             int bR = 0, bG = 0, bB = 0, wSum = 0;
-            const uint32_t blk[4] = { r0[x], r0[x + 1], r1[x], r1[x + 1] };
-            const uint32_t wht[4] = { r0[whiteOff + x], r0[whiteOff + x + 1], r1[whiteOff + x], r1[whiteOff + x + 1] };
-            for (int k = 0; k < 4; k++) {
-                bR += (blk[k] >> 16) & 0xFF; bG += (blk[k] >> 8) & 0xFF; bB += blk[k] & 0xFF;
-                wSum += (int)((wht[k] >> 16) & 0xFF) + (int)((wht[k] >> 8) & 0xFF) + (int)(wht[k] & 0xFF);
+            for (int j = 0; j < ss; j++) {
+                const uint32_t* row = g_spriteBakeScratch + (size_t)(ss * sy + j) * W;
+                for (int i = 0; i < ss; i++) {
+                    uint32_t pb = row[ss * sx + i], pw = row[whiteOff + ss * sx + i];
+                    bR += (pb >> 16) & 0xFF; bG += (pb >> 8) & 0xFF; bB += pb & 0xFF;
+                    wSum += (int)((pw >> 16) & 0xFF) + (int)((pw >> 8) & 0xFF) + (int)(pw & 0xFF);
+                }
             }
-            int invA = std::clamp((wSum - (bR + bG + bB)) / 12, 0, 255);
-            out[sy * sprW + sx] = ((uint32_t)invA << 24) | ((uint32_t)(bR / 4) << 16) | ((uint32_t)(bG / 4) << 8) | (uint32_t)(bB / 4);
+            int invA = std::clamp((wSum - (bR + bG + bB)) / (3 * n), 0, 255);
+            out[sy * sprW + sx] = ((uint32_t)invA << 24) | ((uint32_t)(bR / n) << 16) | ((uint32_t)(bG / n) << 8) | (uint32_t)(bB / n);
         }
     }
 }
@@ -2741,11 +2742,11 @@ static void drawCloneHeroReceptor(uint32_t* fb, float cx, float cy, float rx, fl
     if (laneIdx >= 0 && std::fabs(rx - 78.12f) < 4.0f) {
         int stateIdx = !laneEnabled ? 3 : (isHeld ? 1 : (isSustainedOrHit ? 2 : 0));
         if (!g_receptorSpriteBaked[laneIdx][stateIdx]) {
-            // Cuisson en 2x puis moyenne 2x2 : anneaux et biseaux lisses
-            bakeSpriteSupersampled(g_receptorSpriteCache[laneIdx][stateIdx], RECEPTOR_SPR_W, RECEPTOR_SPR_H,
+            // Cuisson en 4x puis moyenne 4x4 : anneaux, biseaux et bouton appuye lisses
+            bakeSpriteSupersampled(g_receptorSpriteCache[laneIdx][stateIdx], RECEPTOR_SPR_W, RECEPTOR_SPR_H, 4,
                 [&](uint32_t* buf, float offX) {
-                    drawCloneHeroReceptorProcedural(buf, offX + 2.0f * RECEPTOR_ANCHOR_X, 2.0f * RECEPTOR_ANCHOR_Y,
-                                                    2.0f * rx, 2.0f * ry, laneCol, laneBright, isHeld, laneEnabled, isSustainedOrHit);
+                    drawCloneHeroReceptorProcedural(buf, offX + 4.0f * RECEPTOR_ANCHOR_X, 4.0f * RECEPTOR_ANCHOR_Y,
+                                                    4.0f * rx, 4.0f * ry, laneCol, laneBright, isHeld, laneEnabled, isSustainedOrHit);
                 });
             g_receptorSpriteBaked[laneIdx][stateIdx] = true;
         }
@@ -3162,10 +3163,10 @@ static void drawCloneHeroGem(uint32_t* fb, float cx, float cy, float rx, float r
     int spIdx   = (isStarPower && !isMissed) ? 1 : 0;
 
     if (!g_gemSpriteBaked[palIdx][hopoIdx][spIdx]) {
-        bakeSpriteSupersampled(g_gemSpriteCache[palIdx][hopoIdx][spIdx], GEM_SPR_W, GEM_SPR_H,
+        bakeSpriteSupersampled(g_gemSpriteCache[palIdx][hopoIdx][spIdx], GEM_SPR_W, GEM_SPR_H, 3,
             [&](uint32_t* buf, float offX) {
-                drawCloneHeroGemProcedural(buf, offX + 2.0f * GEM_ANCHOR_X, 2.0f * GEM_ANCHOR_Y,
-                                           2.0f * GEM_REF_RX, 2.0f * GEM_REF_RY, laneCol, isHopo, isStarPower, isMissed);
+                drawCloneHeroGemProcedural(buf, offX + 3.0f * GEM_ANCHOR_X, 3.0f * GEM_ANCHOR_Y,
+                                           3.0f * GEM_REF_RX, 3.0f * GEM_REF_RY, laneCol, isHopo, isStarPower, isMissed);
             });
         g_gemSpriteBaked[palIdx][hopoIdx][spIdx] = true;
         g_cachedLyricActiveIdx = -999;
