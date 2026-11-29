@@ -598,32 +598,43 @@ static void initStarLookups() {
 
 // Fast LUT-driven Star Power Gem Wings (Zero trig/sqrt at runtime)
 static void drawStarPowerWingsAA(uint32_t* fb, float cx, float cy, float rx, float ry, uint32_t fillCol, uint32_t cyanOutline) {
+    // Etoile a 6 branches calculee exactement (plus de grille 64x64 agrandie) : pointes effilees, creux arrondis,
+    // contour cyan net, fin liseré sombre a l'exterieur pour detacher la forme du fond, bords lisses.
     float wingRx = rx * 1.42f;
     float wingRy = ry * 1.35f;
     if (wingRx < 2.0f || wingRy < 2.0f) return;
-
-    int x0 = std::max(0, (int)(cx - wingRx));
-    int x1 = std::min(W - 1, (int)(cx + wingRx));
-    int y0 = std::max(0, (int)(cy - wingRy));
-    int y1 = std::min(H - 1, (int)(cy + wingRy));
-
-    int stepX_fp = (int)((30.0f * 65536.0f) / wingRx);
-    int stepY_fp = (int)((30.0f * 65536.0f) / wingRy);
-    int startX_fp = (int)(((x0 - cx) / wingRx * 30.0f + 32.0f) * 65536.0f);
-    int curY_fp   = (int)(((y0 - cy) / wingRy * 30.0f + 32.0f) * 65536.0f);
-
-    for (int py = y0; py <= y1; py++, curY_fp += stepY_fp) {
-        int iy = curY_fp >> 16;
-        if ((unsigned)iy >= 64u) continue;
-        const uint8_t* lutRow = g_spWingLut[iy];
+    const float pxScale = 0.5f * (wingRx + wingRy);   // conversion distance normalisee -> pixels
+    int x0 = std::max(0, (int)(cx - wingRx * 1.08f) - 1);
+    int x1 = std::min(W - 1, (int)(cx + wingRx * 1.08f) + 1);
+    int y0 = std::max(0, (int)(cy - wingRy * 1.08f) - 1);
+    int y1 = std::min(H - 1, (int)(cy + wingRy * 1.08f) + 1);
+    uint32_t innerCol = lerpCol(fillCol, C(255, 255, 255), 50);
+    uint32_t deepCol  = lerpCol(C(4, 10, 24), fillCol, 150);
+    for (int py = y0; py <= y1; py++) {
         uint32_t* row = fb + (size_t)py * W;
-        int curX_fp = startX_fp;
-        for (int px = x0; px <= x1; px++, curX_fp += stepX_fp) {
-            int ix = curX_fp >> 16;
-            if ((unsigned)ix >= 64u) continue;
-            uint8_t v = lutRow[ix];
-            if (v == 1) row[px] = fillCol;
-            else if (v == 2) row[px] = cyanOutline;
+        float ny = ((float)py + 0.5f - cy) / wingRy;
+        for (int px = x0; px <= x1; px++) {
+            float nx = ((float)px + 0.5f - cx) / wingRx;
+            float r = std::sqrt(nx * nx + ny * ny);
+            if (r > 1.08f) continue;
+            float c = 0.5f + 0.5f * std::cos(std::atan2(ny, nx) * 6.0f);
+            float wave = 0.64f + 0.36f * c * c;           // pointes effilees, creux arrondis
+            float d = (wave - r) * pxScale;               // > 0 a l'interieur (en pixels)
+            if (d < -3.0f) continue;
+            if (d < 0.5f) {
+                // liseré sombre exterieur, puis bord lisse
+                float halo = std::clamp(1.0f + d / 3.0f, 0.0f, 1.0f);
+                row[px] = lerpCol(row[px], C(2, 6, 16), (int)(halo * 110.0f));
+                if (d <= -0.5f) continue;
+            }
+            float cov = std::clamp(d + 0.5f, 0.0f, 1.0f);
+            float t = std::clamp(r / wave, 0.0f, 1.0f);    // 0 centre .. 1 bord
+            uint32_t col = lerpCol(deepCol, innerCol, (int)((0.35f + 0.65f * c) * 255.0f));
+            float outline = std::clamp((t - 0.80f) / 0.06f, 0.0f, 1.0f);
+            col = lerpCol(col, cyanOutline, (int)(outline * 255.0f));
+            float rim = std::clamp((t - 0.93f) / 0.07f, 0.0f, 1.0f);
+            col = lerpCol(col, lerpCol(cyanOutline, C(255, 255, 255), 120), (int)(rim * 200.0f));
+            row[px] = cov >= 1.0f ? col : lerpCol(row[px], col, (int)(cov * 256.0f));
         }
     }
 }
@@ -2541,140 +2552,76 @@ static void drawCloneHeroReceptorProcedural(uint32_t* fb, float cx, float cy, fl
         }
     }
 
-    // 3. PRESSED / HELD STATE: High-Detail 3D Popped-Up Turret Plunger (Matches pressed Red receptor in gems_2c24bf1c.jpg!)
+    // 3. BOUTON APPUYE : tourelle qui sort du socle, dessinee en tranches d'ellipses empilees du bas vers le haut.
+    //    Chaque bande (levre sombre, corps colore, rainures, bague blanche, cone) suit donc exactement l'ellipse
+    //    de sa hauteur : frontieres regulieres, sans ondulation ni encoche.
     if (laneEnabled && isHeld) {
-        float popLift = ry * 0.76f;       // Tall, unmistakable 3D pop-up lift
-        float baseCy  = cy + ry * 0.06f;  // Turret base center inside receptor socket
-        float topCy   = cy - popLift;     // Turret upper crown center
-        float baseRx  = rx * 0.86f;
-        float baseRy  = ry * 0.78f;
-        float topRx   = rx * 0.54f;
-        float topRy   = ry * 0.46f;
+        float popLift = ry * 0.76f;
+        float baseCy  = cy + ry * 0.06f;
+        float topCy   = cy - popLift;
+        float baseRx  = rx * 0.86f, baseRy = ry * 0.78f;
+        float topRx   = rx * 0.54f, topRy  = ry * 0.46f;
 
-        // 3A. Dark ambient-occlusion socket moat inside the base receptor ring around the rising turret
+        // Ombre du socle autour de la tourelle
         fillEllipseAA(fb, cx, baseCy + 2.0f, baseRx * 1.04f, baseRy * 1.02f, C(4, 6, 10), 210);
 
-        int py0 = std::max(0, (int)std::floor(topCy - topRy - 14.0f));
-        int py1 = std::min(H - 1, (int)std::ceil(baseCy + baseRy + 3.0f));
-        int px0 = std::max(0, (int)std::floor(cx - baseRx - 2.0f));
-        int px1 = std::min(W - 1, (int)std::ceil(cx + baseRx + 2.0f));
-
         uint32_t deepLaneCol   = lerpCol(C(10, 12, 18), laneCol, 120);
-        uint32_t midLaneCol    = laneCol;
         uint32_t brightLaneCol = lerpCol(laneBright, C(255, 255, 255), 95);
 
-        // 3B. Render 3D Popped-Up Turret Frustum with True Elliptical Perspective Bands & Machined Fluting
-        for (int py = py0; py <= py1; py++) {
-            uint32_t* row = fb + (size_t)py * W;
-            for (int px = px0; px <= px1; px++) {
-                float dx = (float)px + 0.5f - cx;
-                if (std::fabs(dx) > baseRx) continue;
-
-                float approxNx = std::clamp(dx / (baseRx * 0.74f), -1.0f, 1.0f);
-                float frontArch = (float)std::sqrt(std::max(0.0f, 1.0f - approxNx * approxNx));
-
-                float yBotCurve = baseCy + baseRy * (float)std::sqrt(std::max(0.0f, 1.0f - (dx / baseRx) * (dx / baseRx)));
-                float clampedTopDx = std::clamp(dx / topRx, -1.0f, 1.0f);
-                float yTopBack  = topCy - topRy * 0.72f * (float)std::sqrt(std::max(0.0f, 1.0f - clampedTopDx * clampedTopDx));
-
-                if ((float)py > yBotCurve || (float)py < yTopBack) continue;
-
-                float yTopFront = topCy + topRy * 0.85f * frontArch;
-                float hFrac = (yBotCurve - (float)py) / std::max(1.0f, yBotCurve - yTopFront);
-
-                float taperT = (hFrac <= 0.44f)
-                    ? (hFrac * 0.18f)
-                    : (0.079f + (std::clamp(hFrac, 0.44f, 1.15f) - 0.44f) * 1.30f);
-                taperT = std::clamp(taperT, 0.0f, 1.0f);
-                float curHalfW = baseRx + (topRx - baseRx) * taperT;
-                float absDx = std::fabs(dx);
-                if (absDx > curHalfW) continue;
-
-                float nx = dx / std::max(1.0f, curHalfW);
-                float cylZ = (float)std::sqrt(std::max(0.0f, 1.0f - nx * nx));
-                float edgeAA = std::clamp((curHalfW - absDx) * 1.25f, 0.0f, 1.0f);
-
-                float lobeL = std::exp(-((nx + 0.42f) * (nx + 0.42f)) * 12.5f);
-                float lobeR = std::exp(-((nx - 0.44f) * (nx - 0.44f)) * 14.0f);
-                float specLobe = std::max(lobeL, lobeR * 0.88f);
-                float centerDark = std::exp(-(nx * nx) * 15.0f);
-                float machRib = 0.5f + 0.5f * std::cos(nx * 22.0f);
-
-                uint32_t surfCol;
-                if (hFrac < 0.05f) {
-                    surfCol = lerpCol(C(10, 12, 18), laneBright, (int)(cylZ * 140.0f));
-                } else if (hFrac < 0.21f) {
-                    float bandPos = (hFrac - 0.05f) / 0.16f;
-                    float vArch = std::sin(bandPos * 3.14159265f);
-                    surfCol = lerpCol(deepLaneCol, midLaneCol, (int)(cylZ * 255.0f));
-                    surfCol = lerpCol(surfCol, brightLaneCol, (int)(specLobe * vArch * 225.0f));
-                    surfCol = lerpCol(surfCol, C(14, 16, 22), (int)(centerDark * 95.0f));
-                } else if (hFrac < 0.25f) {
-                    surfCol = lerpCol(C(8, 10, 16), C(48, 56, 70), (int)(cylZ * 180.0f));
-                } else if (hFrac <= 0.47f) {
-                    float wBandPos = (hFrac - 0.25f) / 0.22f;
-                    float wVertArch = std::sin(wBandPos * 3.14159265f);
-                    uint32_t wEdge = C(148, 162, 182);
-                    uint32_t wCore = C(242, 247, 255);
-                    surfCol = lerpCol(wEdge, wCore, (int)(cylZ * 255.0f));
-                    surfCol = lerpCol(surfCol, C(200, 212, 228), (int)((1.0f - machRib) * 42.0f));
-                    surfCol = lerpCol(surfCol, C(255, 255, 255), (int)((specLobe * 0.7f + wVertArch * 0.3f) * 235.0f));
-                } else if (hFrac < 0.51f) {
-                    surfCol = lerpCol(C(8, 10, 16), deepLaneCol, (int)(cylZ * 175.0f));
-                } else {
-                    float conePos = std::clamp((hFrac - 0.51f) / 0.49f, 0.0f, 1.0f);
-                    surfCol = lerpCol(deepLaneCol, midLaneCol, (int)((0.28f + 0.72f * cylZ) * 255.0f));
-                    surfCol = lerpCol(surfCol, C(12, 14, 22), (int)(centerDark * 135.0f));
-                    surfCol = lerpCol(surfCol, laneBright, (int)(specLobe * 245.0f));
-                    surfCol = lerpCol(surfCol, C(255, 255, 255), (int)(specLobe * specLobe * 175.0f));
-                    surfCol = lerpCol(surfCol, laneBright, (int)(machRib * cylZ * 28.0f));
-                    if (conePos < 0.14f) {
-                        float lipT = (1.0f - conePos / 0.14f) * cylZ;
-                        surfCol = lerpCol(surfCol, C(255, 255, 255), (int)(lipT * 145.0f));
-                    }
-                    if (absDx > curHalfW - 2.2f) {
-                        surfCol = lerpCol(surfCol, C(8, 10, 16), 175);
-                    }
+        // Tranche elliptique ombree comme un cylindre (sombre sur les cotes, reflets a gauche et a droite)
+        auto slice = [&](float ecy, float erx, float ery, uint32_t dark, uint32_t mid, uint32_t hi, float specAmt) {
+            int sy0 = std::max(0, (int)std::floor(ecy - ery - 1.0f)), sy1 = std::min(H - 1, (int)std::ceil(ecy + ery + 1.0f));
+            int sx0 = std::max(0, (int)std::floor(cx - erx - 1.0f)),  sx1 = std::min(W - 1, (int)std::ceil(cx + erx + 1.0f));
+            float invRx = 1.0f / std::max(1.0f, erx), invRy = 1.0f / std::max(1.0f, ery);
+            for (int py = sy0; py <= sy1; py++) {
+                uint32_t* row = fb + (size_t)py * W;
+                float ny = ((float)py + 0.5f - ecy) * invRy;
+                for (int px = sx0; px <= sx1; px++) {
+                    float nx = ((float)px + 0.5f - cx) * invRx;
+                    float rr = nx * nx + ny * ny;
+                    if (rr > 1.0f) continue;
+                    float cyl = std::sqrt(std::max(0.0f, 1.0f - nx * nx));
+                    uint32_t c = lerpCol(dark, mid, (int)((0.25f + 0.75f * cyl) * 255.0f));
+                    float lobe = std::max(std::exp(-((nx + 0.42f) * (nx + 0.42f)) * 12.5f),
+                                          0.85f * std::exp(-((nx - 0.46f) * (nx - 0.46f)) * 14.0f));
+                    c = lerpCol(c, hi, (int)(lobe * specAmt * 255.0f));
+                    float edge = (1.0f - std::sqrt(rr)) * std::min(erx, ery);   // distance au bord (px approx.)
+                    if (edge < 1.0f) row[px] = lerpCol(row[px], c, (int)(std::max(0.0f, edge) * 256.0f));
+                    else row[px] = c;
                 }
-
-                int alpha = (int)(edgeAA * 255.0f);
-                row[px] = (alpha >= 252) ? surfCol : lerpCol(row[px], surfCol, alpha);
             }
+        };
+
+        // Corps de la tourelle : bandes par hauteur relative t (0 = base, 1 = sommet)
+        int steps = std::max(8, (int)std::ceil(popLift));
+        for (int k = 0; k <= steps; k++) {
+            float t = (float)k / (float)steps;
+            float taper = t < 0.44f ? t * 0.18f : 0.079f + (t - 0.44f) * 1.30f;
+            taper = std::clamp(taper, 0.0f, 1.0f);
+            float ecy = baseCy + (topCy - baseCy) * t;
+            float erx = baseRx + (topRx - baseRx) * taper;
+            float ery = baseRy + (topRy - baseRy) * taper;
+            if (t < 0.05f)       slice(ecy, erx, ery, C(10, 12, 18), lerpCol(C(10, 12, 18), laneBright, 140), laneBright, 0.2f);
+            else if (t < 0.21f)  slice(ecy, erx, ery, deepLaneCol, laneCol, brightLaneCol, 0.85f);
+            else if (t < 0.25f)  slice(ecy, erx, ery, C(8, 10, 16), C(48, 56, 70), C(90, 100, 118), 0.3f);
+            else if (t <= 0.47f) slice(ecy, erx, ery, C(148, 162, 182), C(242, 247, 255), C(255, 255, 255), 0.9f);
+            else if (t < 0.51f)  slice(ecy, erx, ery, C(8, 10, 16), deepLaneCol, laneCol, 0.3f);
+            else                 slice(ecy, erx, ery, deepLaneCol, laneCol, brightLaneCol, 0.95f);
         }
 
-        // 3C. Sculpted Black Anodized Upper Collar Ring & Metallic Inner Bevel on Top of the Colored Cone
+        // Collier sombre et biseau au sommet du cone
         fillEllipseAA(fb, cx, topCy,        topRx * 0.84f, topRy * 0.80f, C(6, 8, 14), 255);
         fillEllipseAA(fb, cx, topCy - 0.8f, topRx * 0.76f, topRy * 0.72f, C(52, 60, 74), 255);
         fillEllipseAA(fb, cx, topCy - 1.2f, topRx * 0.68f, topRy * 0.64f, C(10, 12, 18), 255);
 
-        // 3D. Raised 3D White Cylindrical Plunger Button Cap on the Very Top (matches Red in gems_2c24bf1c.jpg)
-        float capRx    = topRx * 0.58f;
-        float capRy    = topRy * 0.52f;
-        float capBaseY = topCy - 1.8f;
-        float capTopY  = topCy - ry * 0.30f;
-
-        int cPy0 = std::max(0, (int)std::floor(capTopY));
-        int cPy1 = std::min(H - 1, (int)std::ceil(capBaseY + capRy + 1.0f));
-        int cPx0 = std::max(0, (int)std::floor(cx - capRx - 2.0f));
-        int cPx1 = std::min(W - 1, (int)std::ceil(cx + capRx + 2.0f));
-        for (int py = cPy0; py <= cPy1; py++) {
-            uint32_t* row = fb + (size_t)py * W;
-            for (int px = cPx0; px <= cPx1; px++) {
-                float dx = ((float)px + 0.5f - cx) / std::max(1.0f, capRx);
-                float absDx = std::fabs(dx);
-                if (absDx > 1.04f) continue;
-                float cylArch = (float)std::sqrt(std::max(0.0f, 1.0f - std::min(1.0f, dx * dx)));
-                float lowBound = capBaseY + capRy * cylArch;
-                if ((float)py <= lowBound && (float)py >= capTopY) {
-                    if (absDx > 0.94f || (float)py > lowBound - 1.4f) {
-                        row[px] = C(24, 30, 42);
-                    } else {
-                        float spec = std::exp(-((dx + 0.28f) * (dx + 0.28f)) * 6.0f);
-                        uint32_t wWall = lerpCol(C(162, 174, 192), C(242, 247, 255), (int)(cylArch * 255.0f));
-                        row[px] = lerpCol(wWall, C(255, 255, 255), (int)(spec * 210.0f));
-                    }
-                }
-            }
+        // Capuchon blanc : cylindre court (tranches) puis face superieure
+        float capRx = topRx * 0.58f, capRy = topRy * 0.52f;
+        float capBaseY = topCy - 1.8f, capTopY = topCy - ry * 0.30f;
+        int capSteps = std::max(4, (int)std::ceil(capBaseY - capTopY));
+        for (int k = 0; k <= capSteps; k++) {
+            float t = (float)k / (float)capSteps;
+            slice(capBaseY + (capTopY - capBaseY) * t, capRx, capRy,
+                  C(120, 132, 150), C(236, 242, 252), C(255, 255, 255), 0.8f);
         }
         fillEllipseAA(fb, cx, capTopY,        capRx,         capRy,         C(148, 163, 184), 255);
         fillEllipseAA(fb, cx, capTopY - 0.5f, capRx * 0.92f, capRy * 0.90f, C(255, 255, 255), 255);
