@@ -5518,6 +5518,16 @@ static void drawThemeElemPreviewInner(uint32_t* fb, int x, int y, int w, int h, 
             int fh = (int)(h * 0.40f * sp);
             uiRoundRect(fb, x + w - 35, y + (int)(h * 0.82f) - fh, 12, fh, 6, C(14, 165, 233));
         }
+        {
+            float sw = 0, sh = 0;
+            if (themeScoreHudSize(sw, sh)) {
+                float sc = std::min(0.34f, (h * 0.44f) / sh);
+                int combo = (int)fmod(t * 6.0, 48.0);
+                double sp01 = fmod(t * 0.15, 1.0);
+                themeDrawScoreHud(fb, x + 14.0f + sw * sc, y + 12.0f + sh * sc, sc, 12000 + (int)(t * 2150.0) % 880000,
+                                  std::min(4, 1 + combo / 10), combo, combo >= 30 ? 10 : combo % 10, 2 + (int)fmod(t * 0.15, 4.0), sp01);
+            }
+        }
         int m = 1 + (int)fmod(t * 0.5, 4.0);
         if (!themeDrawMultiplier(fb, x + w - 52.0f, y + 58.0f, m, false, 0.55f)) {
             fillEllipseAA(fb, x + w - 46.0f, y + 46.0f, 28, 28, C(242, 248, 255));
@@ -5612,6 +5622,23 @@ static void drawThemeElemPreviewInner(uint32_t* fb, int x, int y, int w, int h, 
             float rx = laneW * 1.6f * 0.385f;
             g_themeGemLaneHint = 2;
             drawCloneHeroGem(fb, cx, ny, rx, rx * 0.515f, lc[2], false, false, false);
+            break;
+        }
+        case TE_SCORE: {
+            // Score qui monte, serie qui grimpe, etoiles qui se remplissent (theme ou cadre Studio)
+            int combo = (int)fmod(t * 6.0, 48.0);
+            double cyc = fmod(t * 0.2, 8.0);
+            int stars = (int)cyc;
+            double prog = cyc - stars;
+            int score = 25000 + (int)(t * 2150.0) % 880000;
+            float sw = 0, sh = 0;
+            if (themeScoreHudSize(sw, sh)) {
+                float sc = std::min(1.0f, std::min((h - 20.0f) / sh, (w - 40.0f) / sw));
+                themeDrawScoreHud(fb, cx + sw * sc * 0.5f, y + h - 10.0f, sc, score, std::min(4, 1 + combo / 10), combo,
+                                  combo >= 30 ? 10 : combo % 10, stars, prog);
+            } else {
+                drawStudioScoreBox(fb, (int)cx - 212, (int)cy - 62, score, std::min(stars, 5), prog, combo, false);
+            }
             break;
         }
         case TE_STAGE: {

@@ -1054,6 +1054,7 @@ static void drawStudioThemeHelp(uint32_t* fb, int px, int py, int pw, int row) {
         "The trail that follows long notes you have to hold.",
         "The sounds of missed notes and of Star Power activation.",
         "The background behind the highway during a song.",
+        "The score panel at the bottom right, the stars earned during the song and the note streak counter.",
         "Lights up the fret button for a moment when you hit a note.",
     };
     static const char* studio[TE_COUNT + 2] = {
@@ -1068,6 +1069,7 @@ static void drawStudioThemeHelp(uint32_t* fb, int px, int py, int pw, int row) {
         "Studio: a glowing ribbon drawn by the game.",
         "Studio: the built-in miss sound, no Star Power sound.",
         "Studio: your background videos. Themes: a random stage picture for each song.",
+        "Studio: a dark box with the score, the stars and the combo.",
         "Works with Studio and with every theme.",
     };
     (void)studio;   // le gros plan anime montre le rendu (Studio ou theme) : la note n'est plus affichee
@@ -1141,30 +1143,38 @@ static void drawStudioMultiplierText(uint32_t* fb) {
     uiTextRaw(fb, x + wx + 2, numY, num, C(255, 255, 255), UIF_TITLE);
 }
 
-static void drawStudioGameScore(uint32_t* fb, const Game& g) {
-    drawStudioMultiplierText(fb);
-    const int x = 1468, y = 790, w = 424, h = 124;
+// Cadre de score Studio (x, y : coin haut gauche ; 424 x 124)
+static void drawStudioScoreBox(uint32_t* fb, int x, int y, int scoreVal, int stars, double prog, int combo, bool spActive) {
+    const int w = 424, h = 124;
     uiRoundRect(fb, x, y, w, h, 18, UI_BG0, 215);
     char score[32];
-    formatCommaScoreBuf(g.score, score, sizeof(score));
+    formatCommaScoreBuf(scoreVal, score, sizeof(score));
     uiText(fb, x + 24, y + 14, "Score", UI_TEXT3, UIF_SMALL);
     uiText(fb, x + 24, y + 42, score, UI_TEXT, UIF_HEADING, UI_ALIGN_LEFT, 220);
     // Etoiles : pleines + progression vers la suivante
-    double prog = 0.0;
-    int stars = g.getStarRating(&prog);
     const char* star = "\xE2\x98\x85";
     int sw = uiTextWidth(star, UIF_BODY_B) + 4;
     int sx = x + w - 24 - 5 * sw;
     for (int i = 0; i < 5; i++)
-        uiText(fb, sx + i * sw, y + 16, star, i < stars ? (g.spActive ? 0xFF6EC8FFu : uiAccent()) : UI_LINE, UIF_BODY_B);
+        uiText(fb, sx + i * sw, y + 16, star, i < stars ? (spActive ? 0xFF6EC8FFu : uiAccent()) : UI_LINE, UIF_BODY_B);
     if (stars < 5) {
         uiRoundRect(fb, sx, y + 58, 5 * sw - 4, 5, 2, UI_LINE);
         uiRoundRect(fb, sx, y + 58, std::max(5, (int)((5 * sw - 4) * std::clamp(prog, 0.0, 1.0))), 5, 2, uiAccent());
     }
     char comboBuf[48];
-    snprintf(comboBuf, sizeof(comboBuf), "%d", g.combo);
+    snprintf(comboBuf, sizeof(comboBuf), "%d", combo);
     uiText(fb, x + w - 24, y + 76, comboBuf, UI_TEXT2, UIF_BODY_B, UI_ALIGN_RIGHT);
     uiText(fb, x + w - 32 - uiTextWidth(comboBuf, UIF_BODY_B), y + 80, "Combo", UI_TEXT3, UIF_SMALL, UI_ALIGN_RIGHT);
+}
+
+static void drawStudioGameScore(uint32_t* fb, const Game& g) {
+    drawStudioMultiplierText(fb);
+    double prog = 0.0;
+    int stars = g.getStarRating(&prog);
+    // Theme : panneau de score, etoiles et compteur de serie du theme, en bas a droite
+    if (themeDrawScoreHud(fb, 1884.0f, 1000.0f, 1.0f, g.score, g.activeMultiplier(), g.combo, g.multiplierPips(), stars, prog))
+        return;
+    drawStudioScoreBox(fb, 1468, 790, g.score, stars, prog, g.combo, g.spActive);
 }
 
 // Fin de morceau : bandeau centre

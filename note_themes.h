@@ -9,6 +9,8 @@
 //   mult.png (+ rockmeter.png)                                                  tubes du multiplicateur (+ boitier)
 //   hitflamesanimation.png                                                      flamme animee sur fond noir
 //   tails/tailN.png, tails/taileN.png                                           trainees (0 ratee, 1..5, 6 Star Power)
+//   hud/score.txt + hud/panel.png, counter.png, digits_l/d.png, stars.png, dots.png   score, serie et etoiles
+//     (prepares sur PC depuis les images et polices du theme : chiffres dessines depuis score.ttf / streak.ttf)
 //
 // Chaque element du jeu peut venir d'un theme different (ou rester en rendu Studio) : reglages, onglet Pistes.
 // Les images ne sont jamais incluses dans le jeu : chaque joueur depose ses packs sur sa PS4.
@@ -27,11 +29,11 @@
 static const char* NOTE_THEMES_DIR = "/data/GH/themes";
 
 // ---------------------------------------------------------------- Elements reglables separement
-enum ThemeElem { TE_NOTES, TE_FRETS, TE_TRACK, TE_ROCK, TE_SP, TE_MULT, TE_FLAMES, TE_TAILS, TE_SOUNDS, TE_STAGE, TE_COUNT };
-static const char* g_themeElemKeys[TE_COUNT]  = { "notes", "frets", "track", "rock", "sp", "mult", "flames", "tails", "sounds", "stage" };
+enum ThemeElem { TE_NOTES, TE_FRETS, TE_TRACK, TE_ROCK, TE_SP, TE_MULT, TE_FLAMES, TE_TAILS, TE_SOUNDS, TE_STAGE, TE_SCORE, TE_COUNT };
+static const char* g_themeElemKeys[TE_COUNT]  = { "notes", "frets", "track", "rock", "sp", "mult", "flames", "tails", "sounds", "stage", "score" };
 static const char* g_themeElemLabels[TE_COUNT] = { "Notes", "Fret buttons", "Rails, strings and beat lines",
                                                    "Rock meter", "Star Power", "Multiplier", "Hit effect",
-                                                   "Sustain tails", "Sounds", "Stage background" };
+                                                   "Sustain tails", "Sounds", "Stage background", "Score and stars" };
 
 // ---------------------------------------------------------------- Planches
 struct ThemeLevel { int w = 0, h = 0; std::vector<uint32_t> px; };   // (255 - alpha) << 24 | couleur premultipliee
@@ -40,6 +42,17 @@ struct ThemeSheet {
     bool ok() const { return !lv.empty() && !lv[0].px.empty(); }
     int w0() const { return lv.empty() ? 0 : lv[0].w; }
     int h0() const { return lv.empty() ? 0 : lv[0].h; }
+};
+
+// Mise en page du score (hud/score.txt) : cadres en fractions de l'image (x0, y0, x1, y1), cases en paires x0, x1
+struct ThemeScoreLayout {
+    bool ok = false;
+    float panelW = 300.0f, counterW = 200.0f, starSize = 44.0f;
+    float scoreRect[4] = {0, 0, 0, 0}, multRect[4] = {0, 0, 0, 0}, counterRect[4] = {0, 0, 0, 0}, dotsRect[4] = {0, 0, 0, 0};
+    bool hasMult = false, hasCounter = false, hasDots = false;
+    std::vector<float> scoreCells, multCells, counterCells;
+    std::string scoreInk = "L", multInk = "L", counterInk = "L";   // L chiffres clairs, D chiffres sombres (par case)
+    float wl[12] = {0}, wd[12] = {0};                              // largeur de chaque signe (fraction de sa case)
 };
 
 struct NoteTheme {
@@ -53,6 +66,8 @@ struct NoteTheme {
     ThemeSheet multHousing, multTubes;
     ThemeSheet flameAnim, hitGlow;                // flamme animee, lueur (hitglow.png)
     ThemeSheet tail[7], tailEnd[7];
+    ThemeSheet scorePanel, scoreCounter, digitsL, digitsD, scoreStars, scoreDots;
+    ThemeScoreLayout scoreLay;
 };
 
 static std::vector<std::string> g_noteThemeNames;         // dossiers trouves dans /data/GH/themes
@@ -87,6 +102,7 @@ static unsigned themeDirElemMask(const std::string& base) {
     if (themeFileExists(base + "/hitflamesanimation.png") || themeFileExists(base + "/hitglow.png")) m |= 1u << TE_FLAMES;
     if (themeFileExists(base + "/tails/tail1.png")) m |= 1u << TE_TAILS;
     if (themeFileExists(base + "/sounds/guitscw1.ogg") || themeFileExists(base + "/sounds/starpower.ogg")) m |= 1u << TE_SOUNDS;
+    if (themeFileExists(base + "/hud/score.txt") && themeFileExists(base + "/hud/panel.png")) m |= 1u << TE_SCORE;
     if (DIR* sd = opendir((base + "/stages").c_str())) {          // decors de scene : au moins une image
         struct dirent* se;
         while ((se = readdir(sd)) != nullptr) {
@@ -292,6 +308,54 @@ static bool loadThemeSheet(const std::string& path, ThemeSheet& out, bool hq = f
     return true;
 }
 
+// Mise en page du score : lignes "cle=valeurs" (nombres separes par des virgules)
+static void loadThemeScoreLayout(const std::string& path, ThemeScoreLayout& L) {
+    L = ThemeScoreLayout();
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return;
+    char line[512];
+    auto nums = [](const char* v, float* out, int maxN) {
+        int n = 0;
+        while (*v && n < maxN) {
+            char* end = nullptr;
+            float x = strtof(v, &end);
+            if (end == v) break;
+            out[n++] = x;
+            v = end;
+            while (*v == ',' || *v == ' ') v++;
+        }
+        return n;
+    };
+    while (fgets(line, sizeof(line), f)) {
+        char* eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq = 0;
+        std::string key = line, val = eq + 1;
+        while (!val.empty() && (val.back() == '\n' || val.back() == '\r' || val.back() == ' ')) val.pop_back();
+        float tmp[32];
+        int n = nums(val.c_str(), tmp, 32);
+        auto cells = [&](std::vector<float>& c) { c.assign(tmp, tmp + (n & ~1)); };
+        if (key == "panel_w" && n) L.panelW = tmp[0];
+        else if (key == "counter_w" && n) L.counterW = tmp[0];
+        else if (key == "star_size" && n) L.starSize = tmp[0];
+        else if (key == "score_rect" && n == 4) memcpy(L.scoreRect, tmp, sizeof(L.scoreRect));
+        else if (key == "mult_rect" && n == 4) { memcpy(L.multRect, tmp, sizeof(L.multRect)); L.hasMult = true; }
+        else if (key == "counter_rect" && n == 4) { memcpy(L.counterRect, tmp, sizeof(L.counterRect)); L.hasCounter = true; }
+        else if (key == "dots_rect" && n == 4) { memcpy(L.dotsRect, tmp, sizeof(L.dotsRect)); L.hasDots = true; }
+        else if (key == "score_cells") cells(L.scoreCells);
+        else if (key == "mult_cells") cells(L.multCells);
+        else if (key == "counter_cells") cells(L.counterCells);
+        else if (key == "score_ink") L.scoreInk = val;
+        else if (key == "mult_ink") L.multInk = val;
+        else if (key == "counter_ink") L.counterInk = val;
+        else if (key == "digits_l_w" && n == 12) memcpy(L.wl, tmp, sizeof(L.wl));
+        else if (key == "digits_d_w" && n == 12) memcpy(L.wd, tmp, sizeof(L.wd));
+    }
+    fclose(f);
+    L.ok = L.scoreRect[2] > L.scoreRect[0] && L.wl[0] > 0.0f;
+    if (L.wd[0] <= 0.0f) memcpy(L.wd, L.wl, sizeof(L.wd));
+}
+
 // ---------------------------------------------------------------- Chargement par element
 static void loadThemeElem(NoteTheme& t, int e) {
     if (t.loadedMask & (1u << e)) return;
@@ -334,6 +398,15 @@ static void loadThemeElem(NoteTheme& t, int e) {
                 loadThemeSheet(base + "/tails/tail" + std::to_string(i) + ".png", t.tail[i]);
                 loadThemeSheet(base + "/tails/taile" + std::to_string(i) + ".png", t.tailEnd[i]);
             }
+            break;
+        case TE_SCORE:   // images deja agrandies (IA) : pas d'agrandissement au chargement
+            loadThemeScoreLayout(base + "/hud/score.txt", t.scoreLay);
+            loadThemeSheet(base + "/hud/panel.png", t.scorePanel);
+            loadThemeSheet(base + "/hud/counter.png", t.scoreCounter);
+            loadThemeSheet(base + "/hud/digits_l.png", t.digitsL);
+            loadThemeSheet(base + "/hud/digits_d.png", t.digitsD);
+            loadThemeSheet(base + "/hud/stars.png", t.scoreStars);
+            loadThemeSheet(base + "/hud/dots.png", t.scoreDots);
             break;
         default: break;
     }
@@ -450,6 +523,11 @@ static void themeMoveElem(NoteTheme& d, NoteTheme& s, int e) {
         case TE_MULT: d.multTubes = std::move(s.multTubes); d.multHousing = std::move(s.multHousing); break;
         case TE_FLAMES: d.flameAnim = std::move(s.flameAnim); d.hitGlow = std::move(s.hitGlow); break;
         case TE_TAILS: for (int i = 0; i < 7; i++) { d.tail[i] = std::move(s.tail[i]); d.tailEnd[i] = std::move(s.tailEnd[i]); } break;
+        case TE_SCORE:
+            d.scorePanel = std::move(s.scorePanel); d.scoreCounter = std::move(s.scoreCounter);
+            d.digitsL = std::move(s.digitsL); d.digitsD = std::move(s.digitsD);
+            d.scoreStars = std::move(s.scoreStars); d.scoreDots = std::move(s.scoreDots);
+            d.scoreLay = s.scoreLay; break;
         default: break;
     }
     d.loadedMask |= 1u << e;
@@ -656,7 +734,7 @@ static void drawThemeCell(uint32_t* fb, const ThemeSheet& sh, int cols, int rows
 // Meme case, preparee une fois a la taille exacte (moyenne de surface depuis l'original) puis copiee :
 // pour les elements de taille fixe (boutons, lampes, multiplicateur, cadran, flammes)
 static void drawThemeCellExact(uint32_t* fb, const ThemeSheet& sh, int cols, int rows, int col, int row,
-                               float cx, float cy, float dstW, float grey = 0.0f, bool additive = false) {
+                               float cx, float cy, float dstW, float grey = 0.0f, bool additive = false, int clipY0 = -100000) {
     if (!sh.ok() || dstW < 2.0f) return;
     const float cellW0 = (float)sh.w0() / cols, cellH0 = (float)sh.h0() / rows;
     const int ow = std::max(1, (int)std::lround(dstW));
@@ -675,7 +753,7 @@ static void drawThemeCellExact(uint32_t* fb, const ThemeSheet& sh, int cols, int
     int dx0 = (int)std::lround(cx - ow * 0.5f), dy0 = (int)std::lround(cy - oh * 0.5f);
     for (int j = 0; j < oh; j++) {
         int py = dy0 + j;
-        if ((unsigned)py >= (unsigned)H) continue;
+        if ((unsigned)py >= (unsigned)H || py < clipY0) continue;
         uint32_t* drow = fb + (size_t)py * W;
         const uint32_t* srow = L.px.data() + (size_t)j * ow;
         int i0 = std::max(0, -dx0), i1 = std::min(ow, W - dx0);
@@ -848,6 +926,123 @@ static bool themeDrawMultiplier(uint32_t* fb, float cx, float cy, int mult, bool
         tubeW = hw * 0.62f;
     }
     drawThemeCellExact(fb, t.multTubes, 1, 8, 0, idx, tubeCx, tubeCy, tubeW);
+    return true;
+}
+
+// ---------------------------------------------------------------- Score, serie et etoiles du theme
+// Texte dans un cadre de l'image (ox, oy, iw, ih a l'ecran) : une case par chiffre (alignes a droite, cases vides
+// a gauche, ou remplies de 0 si pad), ou texte libre aligne a droite qui se resserre s'il deborde
+static void themeScoreText(uint32_t* fb, const NoteTheme& t, float ox, float oy, float iw, float ih, const float* rect,
+                           const std::vector<float>& cells, const std::string& ink, const char* text, bool pad) {
+    const ThemeScoreLayout& L = t.scoreLay;
+    const float rx0 = ox + rect[0] * iw, ry0 = oy + rect[1] * ih, rx1 = ox + rect[2] * iw, ry1 = oy + rect[3] * ih;
+    const float cy = (ry0 + ry1) * 0.5f, dstH = (ry1 - ry0) * 0.92f;
+    auto idxOf = [](char c) { return c == ',' ? 10 : (c == 'x' ? 11 : (c >= '0' && c <= '9' ? c - '0' : -1)); };
+    auto sheetFor = [&](int cell, const float*& wv) -> const ThemeSheet& {
+        char k = ink.empty() ? 'L' : ink[std::min((int)ink.size() - 1, std::max(0, cell))];
+        if (ink.size() == 1) k = ink[0];
+        bool dark = (k == 'D' || k == 'd') && t.digitsD.ok();
+        wv = dark ? L.wd : L.wl;
+        return dark ? t.digitsD : t.digitsL;
+    };
+    int n = (int)strlen(text);
+    const int nc = (int)cells.size() / 2;
+    if (nc > 0 && n <= nc) {
+        std::string s(text);
+        if (pad) s = std::string(nc - n, '0') + s;
+        n = (int)s.size();
+        for (int i = 0; i < n; i++) {
+            int c = nc - n + i, k = idxOf(s[i]);
+            if (k < 0) continue;
+            const float* wv;
+            const ThemeSheet& sh = sheetFor(c, wv);
+            float cellW = dstH * ((float)sh.w0() / 12.0f) / (float)sh.h0();
+            float cx = ox + (cells[2 * c] + cells[2 * c + 1]) * 0.5f * iw;
+            drawThemeCellExact(fb, sh, 12, 1, k, 0, cx, cy, cellW);
+        }
+        return;
+    }
+    const float* wv;
+    const ThemeSheet& sh = sheetFor(0, wv);
+    float cellW = dstH * ((float)sh.w0() / 12.0f) / (float)sh.h0();
+    float total = 0.0f;
+    for (int i = 0; i < n; i++) { int k = idxOf(text[i]); if (k >= 0) total += wv[k] * cellW; }
+    if (total <= 0.0f) return;
+    float sc = std::min(1.0f, (rx1 - rx0) / total);
+    float x = rx1 - total * sc;
+    for (int i = 0; i < n; i++) {
+        int k = idxOf(text[i]);
+        if (k < 0) continue;
+        float adv = wv[k] * cellW * sc;
+        drawThemeCellExact(fb, sh, 12, 1, k, 0, x + adv * 0.5f, cy, cellW * sc);
+        x += adv;
+    }
+}
+
+// Taille du bloc score (panneau + etoiles + compteur de serie) a l'echelle 1
+static bool themeScoreHudSize(float& w, float& h) {
+    const NoteTheme& t = TH(TE_SCORE);
+    const ThemeScoreLayout& L = t.scoreLay;
+    if (!L.ok || !t.scorePanel.ok() || !t.digitsL.ok()) return false;
+    w = std::max(L.panelW, 5.0f * (L.starSize + 4.0f));
+    h = L.panelW * t.scorePanel.h0() / t.scorePanel.w0() + 6.0f + L.starSize;
+    if (L.hasCounter && t.scoreCounter.ok()) {
+        w = std::max(w, L.counterW);
+        h += 6.0f + L.counterW * t.scoreCounter.h0() / t.scoreCounter.w0();
+    }
+    return true;
+}
+
+// Bloc score du theme, aligne a droite sur right et pose sur bottom : panneau (score, multiplicateur et points de
+// progression si le theme les prevoit), 5 etoiles au-dessus (dorees a partir de 6), puis le compteur de serie.
+static bool themeDrawScoreHud(uint32_t* fb, float right, float bottom, float scale, int score, int mult, int combo,
+                              int pips, int stars, double starProg) {
+    const NoteTheme& t = TH(TE_SCORE);
+    const ThemeScoreLayout& L = t.scoreLay;
+    if (!L.ok || !t.scorePanel.ok() || !t.digitsL.ok()) return false;
+    const ThemeSheet& P = t.scorePanel;
+    const float pw = L.panelW * scale, ph = pw * P.h0() / P.w0();
+    const float px = right - pw, py = bottom - ph;
+    drawThemeCellExact(fb, P, 1, 1, 0, 0, px + pw * 0.5f, py + ph * 0.5f, pw);
+    if (L.hasDots && t.scoreDots.ok()) {
+        int row = pips >= 10 ? 2 : (pips >= 5 ? 1 : 0);
+        const float* d = L.dotsRect;
+        drawThemeCellExact(fb, t.scoreDots, 1, 3, 0, row, px + (d[0] + d[2]) * 0.5f * pw, py + (d[1] + d[3]) * 0.5f * ph, (d[2] - d[0]) * pw);
+    }
+    char buf[32];
+    if (!L.scoreCells.empty()) snprintf(buf, sizeof(buf), "%d", std::max(0, score));
+    else {
+        char raw[24]; snprintf(raw, sizeof(raw), "%d", std::max(0, score));
+        int len = (int)strlen(raw), o = 0;
+        for (int i = 0; i < len && o < 30; i++) { buf[o++] = raw[i]; if ((len - 1 - i) % 3 == 0 && i < len - 1) buf[o++] = ','; }
+        buf[o] = 0;
+    }
+    themeScoreText(fb, t, px, py, pw, ph, L.scoreRect, L.scoreCells, L.scoreInk, buf, true);
+    if (L.hasMult) {
+        snprintf(buf, sizeof(buf), "x%d", std::clamp(mult, 1, 9));
+        themeScoreText(fb, t, px, py, pw, ph, L.multRect, L.multCells, L.multInk, buf, false);
+    }
+    // Etoiles : gagnees, etoile suivante qui se remplit par le bas, dorees a partir de 6
+    const float ss = L.starSize * scale, gap = 4.0f * scale;
+    const float sy = py - 6.0f * scale - ss;
+    if (t.scoreStars.ok()) {
+        for (int i = 0; i < 5; i++) {
+            float scx = right - (5 - i) * (ss + gap) + gap + ss * 0.5f, scy = sy + ss * 0.5f;
+            int col = stars >= 6 ? 2 : (i < stars ? 1 : 0);
+            drawThemeCellExact(fb, t.scoreStars, 3, 1, col, 0, scx, scy, ss);
+            if (stars < 5 && i == stars && starProg > 0.02)
+                drawThemeCellExact(fb, t.scoreStars, 3, 1, 1, 0, scx, scy, ss, 0.0f, false,
+                                   (int)std::lround(sy + ss * (1.0 - std::clamp(starProg, 0.0, 1.0))));
+        }
+    }
+    if (L.hasCounter && t.scoreCounter.ok()) {
+        const ThemeSheet& Cn = t.scoreCounter;
+        float cw = L.counterW * scale, chh = cw * Cn.h0() / Cn.w0();
+        float cx = right - cw, cy = sy - 6.0f * scale - chh;
+        drawThemeCellExact(fb, Cn, 1, 1, 0, 0, cx + cw * 0.5f, cy + chh * 0.5f, cw);
+        snprintf(buf, sizeof(buf), "%d", std::max(0, combo));
+        themeScoreText(fb, t, cx, cy, cw, chh, L.counterRect, L.counterCells, L.counterInk, buf, false);
+    }
     return true;
 }
 
