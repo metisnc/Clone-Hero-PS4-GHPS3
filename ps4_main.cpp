@@ -13,6 +13,7 @@
 //   - Interactive Tracklist, Difficulty Selector (Easy/Medium/Hard/Expert),
 //     & OPTIONS Pause Menu with Section/Chapter Jump
 // ============================================================================
+#include <chrono>
 #include <stdio.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -121,9 +122,8 @@ static bool videoInit() {
 static uint64_t g_perfLastEndUs = 0, g_perfSumUs = 0, g_perfMaxUs = 0;
 static int g_perfFrames = 0, g_perfSlow = 0, g_perfMissed = 0;
 static inline uint64_t perfNowUs() {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000ull + (uint64_t)ts.tv_nsec / 1000ull;
+    return (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
 static void flip() {
