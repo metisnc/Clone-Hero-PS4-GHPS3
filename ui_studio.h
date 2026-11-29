@@ -190,22 +190,53 @@ static UiValue uiParseValue(const char* raw) {
             // Valeur entierement en majuscules (sans accent) : en minuscules avec majuscule initiale,
             // en gardant les sigles courts (USB, MP4...) et les mots contenant des chiffres
             {
-                bool hasLower = false, ascii = true;
-                for (unsigned char c : v.text) { if (c >= 'a' && c <= 'z') hasLower = true; if (c >= 128) ascii = false; }
-                if (!hasLower && ascii) {
-                    std::string out; size_t i = 0;
-                    while (i < v.text.size()) {
-                        size_t j = i;
-                        while (j < v.text.size() && v.text[j] != ' ') j++;
-                        std::string word = v.text.substr(i, j - i);
-                        bool letters = word.size() >= 4;
-                        for (char c : word) if (!(c >= 'A' && c <= 'Z')) letters = false;
-                        if (letters) for (size_t k = 1; k < word.size(); k++) word[k] = (char)(word[k] - 'A' + 'a');
-                        out += word;
-                        if (j < v.text.size()) out += ' ';
-                        i = j + 1;
+                // Lettres minuscules presentes ? (ASCII, ou accentuees UTF-8 : C3 A0..BF)
+                bool hasLower = false;
+                for (size_t k = 0; k < v.text.size(); k++) {
+                    unsigned char c = (unsigned char)v.text[k];
+                    if (c >= 'a' && c <= 'z') hasLower = true;
+                    if (c == 0xC3 && k + 1 < v.text.size() && (unsigned char)v.text[k + 1] >= 0xA0) hasLower = true;
+                }
+                if (!hasLower) {
+                    // Mot par mot : lettres apres la premiere en minuscules (accents compris, C3 80..9E -> +0x20) ;
+                    // les mots de 3 lettres ou moins (USB, MP4, GH...) restent en majuscules
+                    std::string& t = v.text;
+                    size_t i = 0;
+                    bool firstWord = true;   // seul le premier mot garde sa majuscule
+                    while (i < t.size()) {
+                        while (i < t.size() && !((t[i] >= 'A' && t[i] <= 'Z') || (unsigned char)t[i] == 0xC3)) i++;
+                        size_t j = i; int letters = 0;
+                        while (j < t.size() && ((t[j] >= 'A' && t[j] <= 'Z') || (unsigned char)t[j] == 0xC3)) {
+                            j += ((unsigned char)t[j] == 0xC3) ? 2 : 1; letters++;
+                        }
+                        if (letters > 0 && letters < 4) firstWord = false;
+                        if (letters >= 4) {
+                            size_t k = firstWord ? i + (((unsigned char)t[i] == 0xC3) ? 2 : 1) : i;
+                            firstWord = false;
+                            while (k < j) {
+                                if ((unsigned char)t[k] == 0xC3 && k + 1 < j) {
+                                    unsigned char b = (unsigned char)t[k + 1];
+                                    if (b >= 0x80 && b <= 0x9E && b != 0x97) t[k + 1] = (char)(b + 0x20);
+                                    k += 2;
+                                } else { t[k] = (char)(t[k] - 'A' + 'a'); k++; }
+                            }
+                        }
+                        i = j;
                     }
-                    v.text = out;
+                    // Noms propres a garder avec leurs majuscules
+                    const char* names[][2] = { { "Guitar Hero", "Guitar Hero" }, { "Rock Band", "Rock Band" } };
+                    for (auto& nm : names) {
+                        std::string low = nm[0];
+                        for (char& c : low) if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+                        for (size_t p = 0; p + low.size() <= t.size(); p++) {
+                            bool eq = true;
+                            for (size_t q = 0; q < low.size() && eq; q++) {
+                                char c = t[p + q]; if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+                                if (c != low[q]) eq = false;
+                            }
+                            if (eq) t.replace(p, low.size(), nm[1]);
+                        }
+                    }
                 }
             }
             // Compteur en tete : "[3/21] Nom" -> compteur "3/21", texte "Nom"
