@@ -660,15 +660,17 @@ static void studioHitGlow(uint32_t* fb, float cx, float cy, float laneW, double 
     if (age < 0.0 || age > 0.30) return;
     float k = (float)(age / 0.30);
     float fade = (1.0f - k) * (1.0f - k);
-    float rx = laneW * (0.42f + 0.30f * k), ry = rx * 0.48f;               // halo
-    float ringR = laneW * (0.40f + 0.45f * k), ringW = 3.0f + 3.0f * (1.0f - k);   // anneau
-    float ext = std::max(rx, ringR + ringW) + 2.0f;
+    // Tout reste dans le bouton : rayon du bouton = 0,465 x largeur de corde, ovale de rapport 0,425
+    const float btnR = laneW * 0.465f, ratio = 0.425f;
+    float rx = btnR * 0.80f;                                                // halo, a l'interieur du bouton
+    float ringR = btnR * (0.25f + 0.62f * k), ringW = 2.5f + 2.5f * (1.0f - k);   // anneau : du centre au bord
+    float ext = btnR + 2.0f;
     uint32_t cr = (col >> 16) & 0xFF, cg = (col >> 8) & 0xFF, cb = col & 0xFF;
     int x0 = std::max(0, (int)(cx - ext)), x1 = std::min(W - 1, (int)(cx + ext));
-    int y0 = std::max(0, (int)(cy - ext * 0.48f)), y1 = std::min(H - 1, (int)(cy + ext * 0.48f));
+    int y0 = std::max(0, (int)(cy - ext * ratio)), y1 = std::min(H - 1, (int)(cy + ext * ratio));
     for (int py = y0; py <= y1; py++) {
         uint32_t* row = fb + (size_t)py * W;
-        float dy = ((float)py + 0.5f - cy) / 0.48f;                          // ellipse aplatie (perspective)
+        float dy = ((float)py + 0.5f - cy) / ratio;                          // ovale du bouton (perspective)
         for (int px = x0; px <= x1; px++) {
             float dx = (float)px + 0.5f - cx;
             float d = std::sqrt(dx * dx + dy * dy);
