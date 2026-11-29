@@ -659,7 +659,7 @@ static bool themeDrawMultiplier(uint32_t* fb, float cx, float cy, int mult, bool
 static void studioHitGlow(uint32_t* fb, float cx, float cy, float laneW, double age, uint32_t col) {
     if (age < 0.0 || age > 0.30) return;
     float k = (float)(age / 0.30);
-    float fade = (1.0f - k) * (1.0f - k);
+    float fade = 1.0f - k * k;                                         // reste vif plus longtemps, s'eteint a la fin
     // Tout reste dans le bouton : rayon du bouton = 0,465 x largeur de corde, ovale de rapport 0,425
     const float btnR = laneW * 0.465f, ratio = 0.425f;
     float rx = btnR * 0.80f;                                                // halo, a l'interieur du bouton
@@ -678,14 +678,14 @@ static void studioHitGlow(uint32_t* fb, float cx, float cy, float laneW, double 
             float halo = hd < 1.0f ? (1.0f - hd * hd) : 0.0f;              // doux au centre, nul au bord
             float rd = std::fabs(d - ringR);
             float ring = rd < ringW ? (1.0f - rd / ringW) : 0.0f;
-            float a = (halo * 0.85f + ring * 0.75f) * fade;
+            float a = std::min(1.0f, (halo * 1.5f + ring * 0.9f) * fade);   // halo bien visible
             if (a <= 0.01f) continue;
             uint32_t add = (uint32_t)(a * 255.0f);
             uint32_t d0 = row[px];
             // couleur de la note eclaircie vers le blanc au centre du halo
-            uint32_t wr = std::min(255u, cr + (uint32_t)((255 - cr) * halo * 0.5f));
-            uint32_t wg = std::min(255u, cg + (uint32_t)((255 - cg) * halo * 0.5f));
-            uint32_t wb = std::min(255u, cb + (uint32_t)((255 - cb) * halo * 0.5f));
+            uint32_t wr = std::min(255u, cr + (uint32_t)((255 - cr) * halo * 0.65f));
+            uint32_t wg = std::min(255u, cg + (uint32_t)((255 - cg) * halo * 0.65f));
+            uint32_t wb = std::min(255u, cb + (uint32_t)((255 - cb) * halo * 0.65f));
             uint32_t r = std::min(255u, ((d0 >> 16) & 0xFF) + ((wr * add) >> 8));
             uint32_t g = std::min(255u, ((d0 >> 8) & 0xFF) + ((wg * add) >> 8));
             uint32_t b = std::min(255u, (d0 & 0xFF) + ((wb * add) >> 8));
