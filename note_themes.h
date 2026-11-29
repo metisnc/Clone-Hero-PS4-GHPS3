@@ -49,7 +49,8 @@ struct ThemeScoreLayout {
     bool ok = false;
     float panelW = 300.0f, counterW = 200.0f, starSize = 44.0f;
     float scoreRect[4] = {0, 0, 0, 0}, multRect[4] = {0, 0, 0, 0}, counterRect[4] = {0, 0, 0, 0}, dotsRect[4] = {0, 0, 0, 0};
-    bool hasMult = false, hasCounter = false, hasDots = false;
+    bool hasMult = false, hasCounter = false, hasDots = false, hasHousing = false;
+    float housingW = 260.0f, housingRect[4] = {0, 0, 0, 0};    // score dans le boitier du multiplicateur (GH III)
     std::vector<float> scoreCells, multCells, counterCells;
     std::string scoreInk = "L", multInk = "L", counterInk = "L";   // L chiffres clairs, D chiffres sombres (par case)
     float wl[12] = {0}, wd[12] = {0};                              // largeur de chaque signe (fraction de sa case)
@@ -342,6 +343,8 @@ static void loadThemeScoreLayout(const std::string& path, ThemeScoreLayout& L) {
         else if (key == "mult_rect" && n == 4) { memcpy(L.multRect, tmp, sizeof(L.multRect)); L.hasMult = true; }
         else if (key == "counter_rect" && n == 4) { memcpy(L.counterRect, tmp, sizeof(L.counterRect)); L.hasCounter = true; }
         else if (key == "dots_rect" && n == 4) { memcpy(L.dotsRect, tmp, sizeof(L.dotsRect)); L.hasDots = true; }
+        else if (key == "housing_rect" && n == 4) { memcpy(L.housingRect, tmp, sizeof(L.housingRect)); L.hasHousing = true; }
+        else if (key == "housing_w" && n) L.housingW = tmp[0];
         else if (key == "score_cells") cells(L.scoreCells);
         else if (key == "mult_cells") cells(L.multCells);
         else if (key == "counter_cells") cells(L.counterCells);
@@ -979,20 +982,96 @@ static void themeScoreText(uint32_t* fb, const NoteTheme& t, float ox, float oy,
     }
 }
 
-// Le panneau de score du theme montre deja le multiplicateur (GH I / II) : pas de second multiplicateur
-// quand le multiplicateur vient du meme theme
-static bool themeScoreShowsMult() {
-    return g_themeFor[TE_SCORE] && g_themeFor[TE_SCORE] == g_themeFor[TE_MULT] && TH(TE_SCORE).scoreLay.hasMult;
+// ---------------------------------------------------------------- Disposition d'origine de chaque jeu
+// hud/screen.txt (coordonnees d'un ecran 1920 x 1080) : place du score, de la jauge de rock et des lampes de
+// Star Power comme dans le jeu d'origine. Sans ce fichier (Studio), la disposition Studio est gardee.
+//   score_pos=x,y   score_mode=up (x = gauche, y = bas, le bloc monte) ou down (x = droite, y = haut)
+//   rock_pos=cx,bas,largeur      sp_on_rock=1 (lampes posees sur la jauge de rock, Guitar Hero III)
+struct ThemeScreen {
+    bool loaded = false, hasScore = false, scoreDown = false, hasRock = false, spOnRock = false;
+    float scoreX = 0, scoreY = 0, rockCx = 0, rockBottom = 0, rockW = 0;
+};
+static std::map<std::string, ThemeScreen> g_themeScreens;
+static const ThemeScreen& themeScreenOf(int e) {
+    static const ThemeScreen none;
+    if (!g_themeFor[e]) return none;
+    const std::string& name = g_themeFor[e]->name;
+    ThemeScreen& s = g_themeScreens[name];
+    if (s.loaded) return s;
+    s.loaded = true;
+    FILE* f = fopen((std::string(NOTE_THEMES_DIR) + "/" + name + "/hud/screen.txt").c_str(), "rb");
+    if (!f) return s;
+    char line[256];
+    while (fgets(line, sizeof(line), f)) {
+        float a = 0, b = 0, c = 0;
+        if (sscanf(line, "score_pos=%f,%f", &a, &b) == 2) { s.hasScore = true; s.scoreX = a; s.scoreY = b; }
+        else if (strncmp(line, "score_mode=down", 15) == 0) s.scoreDown = true;
+        else if (sscanf(line, "rock_pos=%f,%f,%f", &a, &b, &c) == 3) { s.hasRock = true; s.rockCx = a; s.rockBottom = b; s.rockW = c; }
+        else if (strncmp(line, "sp_on_rock=1", 12) == 0) s.spOnRock = true;
+    }
+    fclose(f);
+    return s;
 }
-static float g_themeScoreRight = 0.0f, g_themeScoreBottom = 0.0f;   // position du bloc score en jeu (HUD)
+
+// Jauge de rock : place d'origine du theme (bas de l'ecran) ; derniere position dessinee gardee pour les lampes
+static float g_themeRockCx = 0, g_themeRockTop = 0, g_themeRockW = 0;
+static void themeRockPlace(float& cx, float& top, float& width) {
+    const ThemeScreen& s = themeScreenOf(TE_ROCK);
+    const NoteTheme& t = TH(TE_ROCK);
+    const ThemeSheet& f = t.rockFace[1].ok() ? t.rockFace[1] : (t.rockFace[2].ok() ? t.rockFace[2] : t.rockFace[0]);
+    if (s.hasRock && f.ok()) {
+        cx = s.rockCx; width = s.rockW;
+        top = s.rockBottom - width * f.h0() / f.w0();
+    }
+    g_themeRockCx = cx; g_themeRockTop = top; g_themeRockW = width;
+}
+
+// Lampes de Star Power posees sur la jauge de rock (Guitar Hero III) : 6 lampes cote a cote au-dessus du cadran
+static bool themeDrawSpOnRock(uint32_t* fb, float sp01, bool active) {
+    if (!g_themeFor[TE_SP] || g_themeFor[TE_SP] != g_themeFor[TE_ROCK] || !themeScreenOf(TE_SP).spOnRock) return false;
+    const ThemeSheet& s = TH(TE_SP).spLight;
+    if (!s.ok() || g_themeRockW <= 0.0f) return false;
+    float lw = g_themeRockW * 0.105f;
+    float lh = lw * s.h0() / (s.w0() / 3.0f);
+    for (int i = 0; i < 6; i++) {
+        float lcx = g_themeRockCx + (i - 2.5f) * lw * 1.08f;
+        bool lit = sp01 * 6.0f >= (float)i + 0.5f;
+        drawThemeCellExact(fb, s, 3, 1, lit ? (active ? 2 : 1) : 0, 0, lcx, g_themeRockTop - lh * 0.30f, lw);
+    }
+    return true;
+}
+
+// Boitier du multiplicateur du meme theme qui sert de panneau de score (Guitar Hero III : score dans la fenetre
+// du haut, multiplicateur dans l'anneau)
+static bool themeScoreUsesHousing() {
+    const NoteTheme& t = TH(TE_SCORE);
+    return t.scoreLay.hasHousing && g_themeFor[TE_SCORE] == g_themeFor[TE_MULT] && TH(TE_MULT).multHousing.ok() &&
+           TH(TE_MULT).multTubes.ok();
+}
+// Le panneau de score du theme montre deja le multiplicateur : pas de second multiplicateur
+static bool themeScoreShowsMult() {
+    return g_themeFor[TE_SCORE] && g_themeFor[TE_SCORE] == g_themeFor[TE_MULT] &&
+           (TH(TE_SCORE).scoreLay.hasMult || themeScoreUsesHousing());
+}
+static float g_themeScoreRight = 0.0f, g_themeScoreBottom = 0.0f;   // position Studio du bloc score en jeu (HUD)
+
+// Panneau utilise (planche, largeur a l'echelle 1, cadre du score)
+static const ThemeSheet& themeScorePanel(float& w1, const float*& rect) {
+    const NoteTheme& t = TH(TE_SCORE);
+    if (themeScoreUsesHousing()) { w1 = t.scoreLay.housingW; rect = t.scoreLay.housingRect; return TH(TE_MULT).multHousing; }
+    w1 = t.scoreLay.panelW; rect = t.scoreLay.scoreRect;
+    return t.scorePanel;
+}
 
 // Taille du bloc score (panneau + etoiles + compteur de serie) a l'echelle 1
 static bool themeScoreHudSize(float& w, float& h) {
     const NoteTheme& t = TH(TE_SCORE);
     const ThemeScoreLayout& L = t.scoreLay;
     if (!L.ok || !t.scorePanel.ok() || !t.digitsL.ok()) return false;
-    w = std::max(L.panelW, 5.0f * (L.starSize + 4.0f));
-    h = L.panelW * t.scorePanel.h0() / t.scorePanel.w0() + 6.0f + L.starSize;
+    float pw1; const float* rect;
+    const ThemeSheet& P = themeScorePanel(pw1, rect);
+    w = std::max(pw1, 5.0f * (L.starSize + 4.0f));
+    h = pw1 * P.h0() / P.w0() + 6.0f + L.starSize;
     if (L.hasCounter && t.scoreCounter.ok()) {
         w = std::max(w, L.counterW);
         h += 6.0f + L.counterW * t.scoreCounter.h0() / t.scoreCounter.w0();
@@ -1000,41 +1079,55 @@ static bool themeScoreHudSize(float& w, float& h) {
     return true;
 }
 
-// Bloc score du theme, aligne a droite sur right et pose sur bottom : panneau (score, multiplicateur et points de
-// progression si le theme les prevoit), 5 etoiles au-dessus (dorees a partir de 6), puis le compteur de serie.
-static bool themeDrawScoreHud(uint32_t* fb, float right, float bottom, float scale, int score, int mult, int combo,
-                              int pips, int stars, double starProg) {
+// Bloc score du theme : panneau (score, multiplicateur et points de progression si le theme les prevoit),
+// 5 etoiles (dorees a partir de 6) et compteur de serie.
+//   mode 0 : (ax, ay) = coin bas droit, le bloc monte (panneau en bas), aligne a droite
+//   mode 1 : (ax, ay) = coin bas gauche, le bloc monte, aligne a gauche
+//   mode 2 : (ax, ay) = coin haut droit, le bloc descend (panneau en haut), aligne a droite
+static bool themeDrawScoreHud(uint32_t* fb, float ax, float ay, float scale, int score, int mult, int combo,
+                              int pips, int stars, double starProg, bool spActive = false, int mode = 0) {
     const NoteTheme& t = TH(TE_SCORE);
     const ThemeScoreLayout& L = t.scoreLay;
     if (!L.ok || !t.scorePanel.ok() || !t.digitsL.ok()) return false;
-    const ThemeSheet& P = t.scorePanel;
-    const float pw = L.panelW * scale, ph = pw * P.h0() / P.w0();
-    const float px = right - pw, py = bottom - ph;
+    float pw1; const float* rect;
+    const ThemeSheet& P = themeScorePanel(pw1, rect);
+    const bool housing = themeScoreUsesHousing();
+    const float pw = pw1 * scale, ph = pw * P.h0() / P.w0();
+    const bool down = (mode == 2), leftAl = (mode == 1);
+    auto xOf = [&](float w) { return leftAl ? ax : ax - w; };     // bord gauche d'un element de largeur w
+    const float px = xOf(pw), py = down ? ay : ay - ph;
     drawThemeCellExact(fb, P, 1, 1, 0, 0, px + pw * 0.5f, py + ph * 0.5f, pw);
-    if (L.hasDots && t.scoreDots.ok()) {
+    if (housing) {   // tube du multiplicateur dans l'anneau (memes reperes que themeDrawMultiplier)
+        int idx = spActive ? (mult >= 8 ? 7 : mult >= 6 ? 6 : mult >= 4 ? 5 : 4) : std::clamp(mult, 1, 4) - 1;
+        drawThemeCellExact(fb, TH(TE_MULT).multTubes, 1, 8, 0, idx, px + 0.475f * pw, py + 0.585f * ph, pw * 0.62f);
+    }
+    if (!housing && L.hasDots && t.scoreDots.ok()) {
         int row = pips >= 10 ? 2 : (pips >= 5 ? 1 : 0);
         const float* d = L.dotsRect;
         drawThemeCellExact(fb, t.scoreDots, 1, 3, 0, row, px + (d[0] + d[2]) * 0.5f * pw, py + (d[1] + d[3]) * 0.5f * ph, (d[2] - d[0]) * pw);
     }
     char buf[32];
-    if (!L.scoreCells.empty()) snprintf(buf, sizeof(buf), "%d", std::max(0, score));
+    const bool cells = !housing && !L.scoreCells.empty();
+    if (cells) snprintf(buf, sizeof(buf), "%d", std::max(0, score));
     else {
         char raw[24]; snprintf(raw, sizeof(raw), "%d", std::max(0, score));
         int len = (int)strlen(raw), o = 0;
         for (int i = 0; i < len && o < 30; i++) { buf[o++] = raw[i]; if ((len - 1 - i) % 3 == 0 && i < len - 1) buf[o++] = ','; }
         buf[o] = 0;
     }
-    themeScoreText(fb, t, px, py, pw, ph, L.scoreRect, L.scoreCells, L.scoreInk, buf, true);
-    if (L.hasMult) {
+    static const std::vector<float> noCells;
+    themeScoreText(fb, t, px, py, pw, ph, rect, cells ? L.scoreCells : noCells, L.scoreInk, buf, true);
+    if (!housing && L.hasMult) {
         snprintf(buf, sizeof(buf), "x%d", std::clamp(mult, 1, 9));
         themeScoreText(fb, t, px, py, pw, ph, L.multRect, L.multCells, L.multInk, buf, false);
     }
     // Etoiles : gagnees, etoile suivante qui se remplit par le bas, dorees a partir de 6
     const float ss = L.starSize * scale, gap = 4.0f * scale;
-    const float sy = py - 6.0f * scale - ss;
+    const float sy = down ? py + ph + 6.0f * scale : py - 6.0f * scale - ss;
     if (t.scoreStars.ok()) {
+        const float rowW = 5.0f * ss + 4.0f * gap, rx = xOf(rowW);
         for (int i = 0; i < 5; i++) {
-            float scx = right - (5 - i) * (ss + gap) + gap + ss * 0.5f, scy = sy + ss * 0.5f;
+            float scx = rx + i * (ss + gap) + ss * 0.5f, scy = sy + ss * 0.5f;
             int col = stars >= 6 ? 2 : (i < stars ? 1 : 0);
             drawThemeCellExact(fb, t.scoreStars, 3, 1, col, 0, scx, scy, ss);
             if (stars < 5 && i == stars && starProg > 0.02)
@@ -1045,12 +1138,24 @@ static bool themeDrawScoreHud(uint32_t* fb, float right, float bottom, float sca
     if (L.hasCounter && t.scoreCounter.ok()) {
         const ThemeSheet& Cn = t.scoreCounter;
         float cw = L.counterW * scale, chh = cw * Cn.h0() / Cn.w0();
-        float cx = right - cw, cy = sy - 6.0f * scale - chh;
+        float cx = xOf(cw), cy = down ? sy + ss + 6.0f * scale : sy - 6.0f * scale - chh;
         drawThemeCellExact(fb, Cn, 1, 1, 0, 0, cx + cw * 0.5f, cy + chh * 0.5f, cw);
         snprintf(buf, sizeof(buf), "%d", std::max(0, combo));
         themeScoreText(fb, t, cx, cy, cw, chh, L.counterRect, L.counterCells, L.counterInk, buf, false);
     }
     return true;
+}
+
+// Bloc score en jeu : place d'origine du theme (hud/screen.txt), sinon a gauche de la piste (place Studio)
+static bool themeDrawScoreHudInGame(uint32_t* fb, int score, int mult, int combo, int pips, int stars, double prog, bool spActive) {
+    float sw = 0, sh = 0;
+    if (!themeScoreHudSize(sw, sh)) return false;
+    const ThemeScreen& s = themeScreenOf(TE_SCORE);
+    if (s.hasScore)
+        return themeDrawScoreHud(fb, s.scoreX, s.scoreY, 1.0f, score, mult, combo, pips, stars, prog, spActive, s.scoreDown ? 2 : 1);
+    if (g_themeScoreRight <= 0.0f) return false;
+    float sc = std::min(1.0f, std::min((g_themeScoreBottom - 40.0f) / sh, (g_themeScoreRight - 24.0f) / sw));
+    return themeDrawScoreHud(fb, g_themeScoreRight, g_themeScoreBottom, sc, score, mult, combo, pips, stars, prog, spActive, 0);
 }
 
 // Effet Studio d'une note touchee : halo de la couleur de la note qui s'elargit au-dessus du bouton, et anneau

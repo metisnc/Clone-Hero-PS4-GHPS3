@@ -1547,7 +1547,9 @@ static void drawCloneHeroScoreBoxHUD(uint32_t* fb, const Game& g, const Chart& c
         // a gauche de la piste, a hauteur des notes proches
         float edgeP = (790.0f - (float)HORIZON_Y) / (float)(HIT_Y - HORIZON_Y);
         float leftEdge = (float)W * 0.5f - ((float)TOP_W + (float)(BOT_W - TOP_W) * edgeP) * 0.5f - (9.0f + 22.0f * edgeP);
-        if (!themeDrawRockMeter(fb, leftEdge - 130.0f, 700.0f, 220.0f, rock))
+        float rcx = leftEdge - 130.0f, rtop = 700.0f, rw = 220.0f;
+        themeRockPlace(rcx, rtop, rw);   // place d'origine du theme (Guitar Hero : en bas a droite)
+        if (!themeDrawRockMeter(fb, rcx, rtop, rw, rock))
             drawGauge(false, rock, fc, hc, 0.0f, 0, s_smoothRock < 30.0f ? beatPulse : 0.0f);
         // Bloc score du theme : a gauche de la piste, au-dessus de la jauge de rock (dessine apres ce HUD)
         float scP = (540.0f - (float)HORIZON_Y) / (float)(HIT_Y - HORIZON_Y);
@@ -1558,7 +1560,8 @@ static void drawCloneHeroScoreBoxHUD(uint32_t* fb, const Game& g, const Chart& c
     double spPct = std::clamp((double)s_smoothSp / 100.0, 0.0, 1.0);
     if (g.spActive) spPct = std::clamp(g.starPower / 100.0, 0.0, 1.0);
     bool spReadyOrActive = (g.spActive || g.starPower >= 50.0);
-    if (!themeDrawSpLights(fb, [&](float y) { return gaugeCx(y, true); }, (float)railTopY, (float)railBotY, (float)spPct, g.spActive))
+    if (!themeDrawSpOnRock(fb, (float)spPct, g.spActive) &&
+        !themeDrawSpLights(fb, [&](float y) { return gaugeCx(y, true); }, (float)railTopY, (float)railBotY, (float)spPct, g.spActive))
         drawGauge(true, (float)spPct, C(14, 165, 233), C(186, 248, 255), 0.5f, C(253, 224, 71), spReadyOrActive ? beatPulse : 0.0f);
 
     // =========================================================================
@@ -5513,12 +5516,23 @@ static void drawThemeElemPreviewInner(uint32_t* fb, int x, int y, int w, int h, 
         }
         // 6. Jauges et multiplicateur
         float rock = 0.55f + 0.35f * (float)sin(t * 0.7), sp = 0.5f + 0.5f * (float)sin(t * 0.5);
-        if (!themeDrawRockMeter(fb, x + 52.0f, y + h * 0.50f, 88.0f, rock)) {
+        const float kx = w / 1920.0f, ky = h / 1080.0f;   // ecran de jeu -> cadre de l'apercu
+        float mrcx = x + 52.0f, mrtop = y + h * 0.50f, mrw = 88.0f;
+        if (themeScreenOf(TE_ROCK).hasRock) {
+            float c = 0, tp = 0, wd = 0;
+            themeRockPlace(c, tp, wd);
+            float bot = themeScreenOf(TE_ROCK).rockBottom;
+            mrcx = x + c * kx; mrw = wd * kx * 1.25f;
+            mrtop = y + bot * ky - (bot - tp) / wd * mrw;
+        }
+        g_themeRockCx = mrcx; g_themeRockTop = mrtop; g_themeRockW = mrw;
+        if (!themeDrawRockMeter(fb, mrcx, mrtop, mrw, rock)) {
             uiRoundRect(fb, x + 22, y + (int)(h * 0.42f), 14, (int)(h * 0.40f), 7, C(20, 26, 40));
             int fh = (int)(h * 0.40f * rock);
             uiRoundRect(fb, x + 23, y + (int)(h * 0.82f) - fh, 12, fh, 6, rock < 0.55f ? C(250, 204, 21) : C(16, 185, 129));
         }
-        if (!themeDrawSpLights(fb, [&](float) { return (float)(x + w - 30); }, y + h * 0.42f, y + h * 0.84f, sp, false)) {
+        if (!themeDrawSpOnRock(fb, sp, false) &&
+            !themeDrawSpLights(fb, [&](float) { return (float)(x + w - 30); }, y + h * 0.42f, y + h * 0.84f, sp, false)) {
             uiRoundRect(fb, x + w - 36, y + (int)(h * 0.42f), 14, (int)(h * 0.40f), 7, C(20, 26, 40));
             int fh = (int)(h * 0.40f * sp);
             uiRoundRect(fb, x + w - 35, y + (int)(h * 0.82f) - fh, 12, fh, 6, C(14, 165, 233));
@@ -5526,11 +5540,18 @@ static void drawThemeElemPreviewInner(uint32_t* fb, int x, int y, int w, int h, 
         {
             float sw = 0, sh = 0;
             if (themeScoreHudSize(sw, sh)) {
-                float sc = std::min(0.34f, (h * 0.44f) / sh);
                 int combo = (int)fmod(t * 6.0, 48.0);
                 double sp01 = fmod(t * 0.15, 1.0);
-                themeDrawScoreHud(fb, x + 14.0f + sw * sc, y + 12.0f + sh * sc, sc, 12000 + (int)(t * 2150.0) % 880000,
-                                  std::min(4, 1 + combo / 10), combo, combo >= 30 ? 10 : combo % 10, 2 + (int)fmod(t * 0.15, 4.0), sp01);
+                int sc0 = 12000 + (int)(t * 2150.0) % 880000, st = 2 + (int)fmod(t * 0.15, 4.0);
+                const ThemeScreen& ss = themeScreenOf(TE_SCORE);
+                if (ss.hasScore)   // place d'origine du theme, ramenee au cadre
+                    themeDrawScoreHud(fb, x + ss.scoreX * kx, y + ss.scoreY * ky, kx * 1.25f, sc0, std::min(4, 1 + combo / 10),
+                                      combo, combo >= 30 ? 10 : combo % 10, st, sp01, false, ss.scoreDown ? 2 : 1);
+                else {
+                    float sc = std::min(0.34f, (h * 0.44f) / sh);
+                    themeDrawScoreHud(fb, x + 14.0f + sw * sc, y + 12.0f + sh * sc, sc, sc0, std::min(4, 1 + combo / 10),
+                                      combo, combo >= 30 ? 10 : combo % 10, st, sp01);
+                }
             }
         }
         int m = 1 + (int)fmod(t * 0.5, 4.0);
