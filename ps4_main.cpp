@@ -140,8 +140,8 @@ static void flip() {
                 g_perfSumUs += work; g_perfFrames++;
                 if (work > g_perfMaxUs) g_perfMaxUs = work;
                 if (work > 16700ull) g_perfSlow++;
-                // Image tres lente pendant le jeu : on garde le detail des etapes pour le journal
-                if (work > 40000ull && g_profMark[0] > g_perfLastEndUs && !g_profSlowPending) {
+                // Image lente (> 20 ms) pendant le jeu : on garde le detail des etapes pour le journal
+                if (work > 20000ull && g_profMark[0] > g_perfLastEndUs && !g_profSlowPending) {
                     for (int i = 0; i < 8; i++) g_profSlow[i] = g_profMark[i];
                     g_profSlowStart = g_perfLastEndUs; g_profSlowEnd = t;
                     g_profSlowPending = true;
@@ -1629,7 +1629,10 @@ static int getScaledLyricWidthHD(const char* s, float scale) {
 }
 
 static constexpr int LYRIC_STRIP_H = 114;
-static uint32_t g_lyricStripPacked[W * LYRIC_STRIP_H]; // (alpha8 << 24) | (rgb24)
+static uint32_t g_lyricStripPacked[W * LYRIC_STRIP_H]; // (alpha8 << 24) | (rgb24) : ligne en blanc
+static uint32_t g_lyricStripLit[W * LYRIC_STRIP_H];    // meme ligne, mots en jaune (deja chantes)
+static uint32_t* g_lyricTarget = g_lyricStripPacked;   // bande dans laquelle on dessine
+static std::vector<int> g_lyricWordEndX;                // fin (x) de chaque mot de la ligne en cache
 static std::string g_cachedLyricChartTitle;
 static int g_cachedLyricActiveIdx = -999;
 static int g_cachedLyricLitWords  = -999;
@@ -1656,7 +1659,7 @@ static void drawScaledLyricWordToStrip(int x, int y, const char* s, uint32_t col
             float gy = ((float)dy + 0.5f) / scale - 0.5f;
             float vNorm = std::clamp((gy - 5.0f) / 26.0f, 0.0f, 1.0f);
             uint32_t faceGradCol = lerpCol(topHiCol, col, (int)(vNorm * 255.0f));
-            uint32_t* row = g_lyricStripPacked + (size_t)py * W;
+            uint32_t* row = g_lyricTarget + (size_t)py * W;
 
             for (int dx = -3; dx < gwScaled + 4; dx++) {
                 int px = curX + dx;
@@ -1736,11 +1739,14 @@ static void drawGameplayLyrics(uint32_t* fb, const Chart& chart, double now) {
     }
 
     // Rebuild the cached top lyric strip ONLY when activeIdx or litWords changes (~3 times/sec instead of 60 times/sec!)
-    if (g_cachedLyricActiveIdx != activeIdx || g_cachedLyricLitWords != litWords || g_cachedLyricChartTitle != chart.title) {
+    // Nouvelle ligne : dessinee une fois en blanc et une fois en jaune ; l'avancee des mots se fait au blit
+    if (g_cachedLyricActiveIdx != activeIdx || g_cachedLyricChartTitle != chart.title) {
         g_cachedLyricActiveIdx = activeIdx;
         g_cachedLyricLitWords  = litWords;
         g_cachedLyricChartTitle = chart.title;
         memset(g_lyricStripPacked, 0, sizeof(g_lyricStripPacked));
+        memset(g_lyricStripLit, 0, sizeof(g_lyricStripLit));
+        g_lyricWordEndX.clear();
 
         float lyricScale = 1.34f; // ~52px crisp SDF-sharpened vector font across the entire top of the screen
         const int textY = 20;
@@ -1777,13 +1783,15 @@ static void drawGameplayLyrics(uint32_t* fb, const Chart& chart, double now) {
 
             for (size_t wIdx = 0; wIdx < curLine.words.size(); wIdx++) {
                 const std::string& dispText = formattedWords[wIdx];
-                bool isPast = ((int)wIdx < litWords);
-                uint32_t wCol = isPast ? C(253, 224, 71) : C(255, 255, 255);
                 int wPxWidth = getScaledLyricWidthHD(dispText.c_str(), lyricScale);
-
-                drawScaledLyricWordToStrip(curX + 3, textY + 4, dispText.c_str(), C(0, 0, 0), lyricScale, false);
-                drawScaledLyricWordToStrip(curX,     textY,     dispText.c_str(), wCol, lyricScale, true);
+                for (int pass = 0; pass < 2; pass++) {
+                    g_lyricTarget = pass ? g_lyricStripLit : g_lyricStripPacked;
+                    drawScaledLyricWordToStrip(curX + 3, textY + 4, dispText.c_str(), C(0, 0, 0), lyricScale, false);
+                    drawScaledLyricWordToStrip(curX,     textY,     dispText.c_str(), pass ? C(253, 224, 71) : C(255, 255, 255), lyricScale, true);
+                }
+                g_lyricTarget = g_lyricStripPacked;
                 curX += wPxWidth;
+                g_lyricWordEndX.push_back(curX);
                 if (curX >= W - 24) break;
             }
             g_cachedLyricMaxX = std::min(W - 1, curX + 12);
@@ -1797,17 +1805,27 @@ static void drawGameplayLyrics(uint32_t* fb, const Chart& chart, double now) {
             int startX = std::max(24, (W - lineW) / 2);
             g_cachedLyricMinX = std::max(0, startX - 12);
             g_cachedLyricMaxX = std::min(W - 1, startX + lineW + 12);
-            drawScaledLyricWordToStrip(startX + 3, textY + 4, curLine.text.c_str(), C(0, 0, 0), lyricScale, false);
-            drawScaledLyricWordToStrip(startX,     textY,     curLine.text.c_str(), lineCol, lyricScale, true);
+            (void)lineCol;
+            for (int pass = 0; pass < 2; pass++) {
+                g_lyricTarget = pass ? g_lyricStripLit : g_lyricStripPacked;
+                drawScaledLyricWordToStrip(startX + 3, textY + 4, curLine.text.c_str(), C(0, 0, 0), lyricScale, false);
+                drawScaledLyricWordToStrip(startX,     textY,     curLine.text.c_str(), pass ? C(253, 224, 71) : C(255, 255, 255), lyricScale, true);
+            }
+            g_lyricTarget = g_lyricStripPacked;
+            g_lyricWordEndX.push_back(W);
         }
     }
 
-    // Blit cached active lyric line in O(1) scanline pass (< 0.05ms per frame!)
+    // Blit : version jaune jusqu'a la fin du dernier mot chante, version blanche ensuite
+    int litX = -1;
+    if (litWords > 0 && !g_lyricWordEndX.empty())
+        litX = g_lyricWordEndX[std::min((int)g_lyricWordEndX.size(), litWords) - 1];
     for (int py = 14; py < 84; py++) {
         uint32_t* dstRow = fb + (size_t)py * W;
-        const uint32_t* srcRow = g_lyricStripPacked + (size_t)py * W;
+        const uint32_t* whiteRow = g_lyricStripPacked + (size_t)py * W;
+        const uint32_t* litRow = g_lyricStripLit + (size_t)py * W;
         for (int px = g_cachedLyricMinX; px <= g_cachedLyricMaxX; px++) {
-            uint32_t sp = srcRow[px];
+            uint32_t sp = (px < litX) ? litRow[px] : whiteRow[px];
             if (!sp) continue;
             uint32_t a = sp >> 24;
             if (a >= 252) dstRow[px] = 0xFF000000u | sp;
@@ -8900,7 +8918,7 @@ int main() {
                 }
                 g.logEvents.clear();
 
-                // Image tres lente (> 40 ms) : detail des etapes
+                // Image lente (> 20 ms) : detail des etapes
                 if (g_profSlowPending) {
                     auto seg = [&](int a, int b) -> double {
                         uint64_t A = a < 0 ? g_profSlowStart : g_profSlow[a], B = b < 0 ? g_profSlowEnd : g_profSlow[b];
