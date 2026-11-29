@@ -979,6 +979,13 @@ static void themeScoreText(uint32_t* fb, const NoteTheme& t, float ox, float oy,
     }
 }
 
+// Le panneau de score du theme montre deja le multiplicateur (GH I / II) : pas de second multiplicateur
+// quand le multiplicateur vient du meme theme
+static bool themeScoreShowsMult() {
+    return g_themeFor[TE_SCORE] && g_themeFor[TE_SCORE] == g_themeFor[TE_MULT] && TH(TE_SCORE).scoreLay.hasMult;
+}
+static float g_themeScoreRight = 0.0f, g_themeScoreBottom = 0.0f;   // position du bloc score en jeu (HUD)
+
 // Taille du bloc score (panneau + etoiles + compteur de serie) a l'echelle 1
 static bool themeScoreHudSize(float& w, float& h) {
     const NoteTheme& t = TH(TE_SCORE);

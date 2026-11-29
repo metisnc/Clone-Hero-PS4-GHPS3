@@ -1549,6 +1549,10 @@ static void drawCloneHeroScoreBoxHUD(uint32_t* fb, const Game& g, const Chart& c
         float leftEdge = (float)W * 0.5f - ((float)TOP_W + (float)(BOT_W - TOP_W) * edgeP) * 0.5f - (9.0f + 22.0f * edgeP);
         if (!themeDrawRockMeter(fb, leftEdge - 130.0f, 700.0f, 220.0f, rock))
             drawGauge(false, rock, fc, hc, 0.0f, 0, s_smoothRock < 30.0f ? beatPulse : 0.0f);
+        // Bloc score du theme : a gauche de la piste, au-dessus de la jauge de rock (dessine apres ce HUD)
+        float scP = (540.0f - (float)HORIZON_Y) / (float)(HIT_Y - HORIZON_Y);
+        g_themeScoreRight = (float)W * 0.5f - ((float)TOP_W + (float)(BOT_W - TOP_W) * scP) * 0.5f - 36.0f;
+        g_themeScoreBottom = 686.0f;
     }
     // Jauge de Star Power
     double spPct = std::clamp((double)s_smoothSp / 100.0, 0.0, 1.0);
@@ -1578,8 +1582,9 @@ static void drawCloneHeroScoreBoxHUD(uint32_t* fb, const Game& g, const Chart& c
     float orbCy = 548.0f;
     float orbR  = 38.0f + s_comboPulse * 3.2f;
 
-    // Theme avec tubes de multiplicateur : boitier + tube a la place de la bulle (pas de texte "x2" Studio)
-    if (themeDrawMultiplier(fb, orbCx + 10.0f, orbCy, mult, g.spActive)) {
+    // Theme avec tubes de multiplicateur : boitier + tube a la place de la bulle (pas de texte "x2" Studio).
+    // Multiplicateur deja dans le panneau de score du meme theme : rien de plus ici.
+    if (themeScoreShowsMult() || themeDrawMultiplier(fb, orbCx + 10.0f, orbCy, mult, g.spActive)) {
         g_multOrbCx = 0;
         return;
     }
@@ -5529,7 +5534,7 @@ static void drawThemeElemPreviewInner(uint32_t* fb, int x, int y, int w, int h, 
             }
         }
         int m = 1 + (int)fmod(t * 0.5, 4.0);
-        if (!themeDrawMultiplier(fb, x + w - 52.0f, y + 58.0f, m, false, 0.55f)) {
+        if (!themeScoreShowsMult() && !themeDrawMultiplier(fb, x + w - 52.0f, y + 58.0f, m, false, 0.55f)) {
             fillEllipseAA(fb, x + w - 46.0f, y + 46.0f, 28, 28, C(242, 248, 255));
             fillEllipseAA(fb, x + w - 46.0f, y + 46.0f, 24, 24, C(6, 10, 22));
             char buf[8]; snprintf(buf, sizeof(buf), "x%d", m);

@@ -1171,9 +1171,15 @@ static void drawStudioGameScore(uint32_t* fb, const Game& g) {
     drawStudioMultiplierText(fb);
     double prog = 0.0;
     int stars = g.getStarRating(&prog);
-    // Theme : panneau de score, etoiles et compteur de serie du theme, en bas a droite
-    if (themeDrawScoreHud(fb, 1884.0f, 1000.0f, 1.0f, g.score, g.activeMultiplier(), g.combo, g.multiplierPips(), stars, prog))
-        return;
+    // Theme : panneau de score, etoiles et compteur de serie du theme, a gauche de la piste au-dessus de la jauge
+    // de rock (place calculee par le HUD), reduit si la place manque
+    float sw = 0, sh = 0;
+    if (themeScoreHudSize(sw, sh) && g_themeScoreRight > 0.0f) {
+        float sc = std::min(1.0f, std::min((g_themeScoreBottom - 40.0f) / sh, (g_themeScoreRight - 24.0f) / sw));
+        if (themeDrawScoreHud(fb, g_themeScoreRight, g_themeScoreBottom, sc, g.score, g.activeMultiplier(), g.combo,
+                              g.multiplierPips(), stars, prog))
+            return;
+    }
     drawStudioScoreBox(fb, 1468, 790, g.score, stars, prog, g.combo, g.spActive);
 }
 
