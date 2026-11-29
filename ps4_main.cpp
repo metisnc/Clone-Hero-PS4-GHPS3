@@ -6420,9 +6420,12 @@ int main() {
                             std::vector<std::string> opts(1, std::string());  // 0 = Studio
                             for (size_t t = 0; t < g_noteThemeNames.size(); t++)
                                 if (elem < 0 || (g_noteThemeElemMask[t] & (1u << elem))) opts.push_back(g_noteThemeNames[t]);
-                            std::string curName = elem >= 0 ? g_themeElemSel[elem] : g_themeElemSel[TE_NOTES];
-                            if (elem < 0)   // theme complet : "personnalise" si les elements different -> on repart de Studio
-                                for (int e = 1; e < TE_COUNT; e++) if (g_themeElemSel[e] != curName && !g_themeElemSel[e].empty()) curName.clear();
+                            std::string curName = elem >= 0 ? g_themeElemSel[elem] : std::string();
+                            if (elem < 0) {   // theme complet ; s'il est personnalise, on repart de Studio
+                                bool custom = false;
+                                curName = themeWholeName(custom);
+                                if (custom) curName.clear();
+                            }
                             int cur = 0;
                             for (size_t t = 0; t < opts.size(); t++) if (opts[t] == curName) cur = (int)t;
                             int n = (int)opts.size();
@@ -6774,9 +6777,9 @@ int main() {
                             // Theme complet : nom commun, "Personnalise" si les elements different, Studio si aucun
                             std::string v;
                             if (r == 4) {
-                                bool same = true;
-                                for (int e = 1; e < TE_COUNT; e++) if (g_themeElemSel[e] != g_themeElemSel[0]) same = false;
-                                v = !same ? std::string(hdTr("Custom")) : g_themeElemSel[0];
+                                bool custom = false;
+                                v = themeWholeName(custom);
+                                if (custom) v = hdTr("Custom");
                             } else {
                                 v = g_themeElemSel[r - 5];
                             }

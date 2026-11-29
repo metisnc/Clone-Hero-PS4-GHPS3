@@ -579,3 +579,26 @@ static bool themeTailRow(uint32_t* fb, int k, int y, float xl, float xr, float e
     else themeDrawRowStrip(fb, t.tail[k], y, xl, xr, 0.5f, 256);
     return true;
 }
+
+// Le theme fournit-il cet element ? (d'apres le dernier parcours de /data/GH/themes)
+static bool themeProvides(const std::string& name, int e) {
+    for (size_t i = 0; i < g_noteThemeNames.size(); i++)
+        if (g_noteThemeNames[i] == name) return (g_noteThemeElemMask[i] & (1u << e)) != 0;
+    return false;
+}
+
+// Theme de jeu complet affiche dans les reglages : "" = Studio partout ; sinon le nom du theme, et
+// custom = vrai seulement si un element a ete change a la main (un element que le theme ne fournit pas
+// et qui reste en Studio ne compte pas)
+static std::string themeWholeName(bool& custom) {
+    custom = false;
+    std::string cand;
+    for (int e = 0; e < TE_COUNT && cand.empty(); e++) cand = g_themeElemSel[e];
+    if (cand.empty()) return cand;
+    for (int e = 0; e < TE_COUNT; e++) {
+        if (g_themeElemSel[e] == cand) continue;
+        if (g_themeElemSel[e].empty() && !themeProvides(cand, e)) continue;
+        custom = true;
+    }
+    return cand;
+}
