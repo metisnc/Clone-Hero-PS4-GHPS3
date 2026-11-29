@@ -36,6 +36,20 @@ Tour complet du code fait la nuit du 28 au 29 novembre 2026 : 3 audits (performa
 - **Menu pause à la guitare** : les frettes bleue et orange règlent les valeurs (décalages, section, difficulté…), puisque la guitare n'a pas de gauche / droite.
 - **Écran de chargement** au lancement d'un morceau, au lieu d'un écran figé.
 
+### Rendu en jeu (29 novembre, matin, vérifié sur la PS4)
+- **Notes** : dessinées en 3 fois la résolution puis réduites, placées à leur position exacte (défilement plus fluide).
+- **HOPO** : centre de la couleur de la frette dans un épais anneau blanc, bien distinct d'une note à gratter.
+- **Notes Star Power** : ailes en étoile calculées exactement (avant : petite grille agrandie en escalier).
+- **Boutons de frettes** : dessinés en 4 fois la résolution ; le bouton appuyé est redessiné en tranches d'ellipses (plus d'ondulations ni d'encoches).
+- **Piste** : bords des rails, cordes, séparations, cordes tenues et traînées des notes tenues lissés ; texture de piste interpolée ; barres de mesure qui glissent au lieu de sauter d'un pixel ; barre de frappe en tube chromé.
+- **Jauges latérales** (rock, Star Power) : capsules lisses le long des rails. La série s'affiche en anneau autour du multiplicateur (fin de l'échelle de cases grises en escalier).
+- **Multiplicateur** : « x2 » en police lissée, centré.
+- Tous les sprites sont préparés pendant l'écran de chargement : le premier morceau après le démarrage charge 1 à 2 s de plus, rien en jeu.
+
+### Pause et confort
+- **Décompte 3-2-1** à la reprise après la pause (OPTIONS relance tout de suite).
+- **« Passer l'intro »** : ni invite ni saut tant qu'une note longue est tenue.
+
 ### Interface et traduction
 - **Visionneuse vidéo** et **liste déroulante des fonds** en style Studio.
 - Les **titres, artistes, albums, dossiers et sections** ne passent plus par la traduction. Avant, un morceau intitulé « Easy » ou « Replay » s'affichait en français.
