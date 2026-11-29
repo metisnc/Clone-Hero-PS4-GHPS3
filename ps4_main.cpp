@@ -122,9 +122,14 @@ static bool videoInit() {
 static uint64_t g_perfLastEndUs = 0, g_perfSumUs = 0, g_perfMaxUs = 0;
 static int g_perfFrames = 0, g_perfSlow = 0, g_perfMissed = 0;
 static inline uint64_t perfNowUs() {
-    return (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
+    return (uint64_t)sceKernelGetProcessTime();   // microsecondes (std::chrono n'est pas fiable sur PS4)
 }
+// Etapes d'une image de jeu (0 = debut du dessin ... 7 = fin), relevees quand une image depasse 40 ms
+static uint64_t g_profMark[8] = {0};
+static uint64_t g_profSlow[8] = {0};
+static uint64_t g_profSlowStart = 0, g_profSlowEnd = 0;
+static bool g_profSlowPending = false;
+static inline void profMark(int i) { g_profMark[i] = perfNowUs(); }
 
 static void flip() {
     {
@@ -135,6 +140,12 @@ static void flip() {
                 g_perfSumUs += work; g_perfFrames++;
                 if (work > g_perfMaxUs) g_perfMaxUs = work;
                 if (work > 16700ull) g_perfSlow++;
+                // Image tres lente pendant le jeu : on garde le detail des etapes pour le journal
+                if (work > 40000ull && g_profMark[0] > g_perfLastEndUs && !g_profSlowPending) {
+                    for (int i = 0; i < 8; i++) g_profSlow[i] = g_profMark[i];
+                    g_profSlowStart = g_perfLastEndUs; g_profSlowEnd = t;
+                    g_profSlowPending = true;
+                }
             }
         }
     }
@@ -8873,6 +8884,17 @@ int main() {
                 }
                 g.logEvents.clear();
 
+                // Image tres lente (> 40 ms) : detail des etapes
+                if (g_profSlowPending) {
+                    auto seg = [&](int a, int b) -> double {
+                        uint64_t A = a < 0 ? g_profSlowStart : g_profSlow[a], B = b < 0 ? g_profSlowEnd : g_profSlow[b];
+                        return (A >= g_profSlowStart && B >= A && B <= g_profSlowEnd) ? (B - A) / 1000.0 : -1.0;
+                    };
+                    inputLogf("# lent %7.1f s : total %.1f ms | logique %.1f, fond %.1f, lignes+boutons %.1f, notes %.1f, flammes %.1f, interface %.1f, paroles %.1f, reste %.1f",
+                              now, (g_profSlowEnd - g_profSlowStart) / 1000.0, seg(-1, 0), seg(0, 1), seg(1, 2), seg(2, 3),
+                              seg(3, 4), seg(4, 5), seg(5, 6), seg(6, -1));
+                    g_profSlowPending = false;
+                }
                 // Mesure de fluidite (toutes les 300 images ~ 5 s)
                 if (g_perfFrames >= 300) {
                     inputLogf("# perf %7.1f s : calcul moyen %.1f ms, max %.1f ms, %d images > 16,7 ms, %d rafraichissements sautes",
@@ -9031,6 +9053,7 @@ int main() {
         // sur le temps audio + calib_ms).
         now += (double)g_videoMs.load() / 1000.0;
 
+        profMark(0);   // mesure : debut du dessin de l'image
         // ====================================================================
         // 1. DIRECT MP4 VIDEO STREAM OR PRE-BAKED 1080P CONCERT STAGE RESTORE
         // ====================================================================
@@ -9074,6 +9097,7 @@ int main() {
             }
         }
 
+        profMark(1);   // mesure : fond (video ou scene) copie
         // ====================================================================
         // 2. SYNCHRONIZED MEASURE LINES & HELD GUITAR STRING GLOW
         // ====================================================================
@@ -9269,6 +9293,7 @@ int main() {
             drawCloneHeroReceptor(fb, rxCenter, (float)HIT_Y, radX, radY, col[l], bright[l], isHeld, laneEnabled, isSustainedOrHit);
         }
 
+        profMark(2);   // mesure : lignes, traines et boutons de frettes
         // Pass B: 3D Note Gems (Strum, HOPO, Star Power Stars, 3D Cylindrical Open Bars, & Missed Pass-Through)
         for (size_t i = g.first; i < chart.notes.size(); i++) {
             const Note& n = chart.notes[i];
@@ -9305,6 +9330,7 @@ int main() {
             }
         }
 
+        profMark(3);   // mesure : notes
         // Pass C: Receptor Hit Flame Plumes (0.38s upward-shooting burst) & Sustain Active Electric Cyan Star Sparks
         for (int l = 0; l < 5; l++) {
             float rxCenter = hitX0 + (l + 0.5f) * hitLaneW;
@@ -9321,9 +9347,12 @@ int main() {
         // 5. REDESIGNED CLONE HERO SCORE, STAR POWER & COMBO ODOMETER BOX HUD & LYRICS
         // ====================================================================
         if (state != STATE_PAUSED || resumeCountdown > 0) {
+            profMark(4);   // mesure : flammes
             drawCloneHeroScoreBoxHUD(fb, g, chart, now);
             drawStudioGameScore(fb, g); // Interface Studio (ui_studio.h)
+            profMark(5);   // mesure : jauges, multiplicateur, score
             drawGameplayLyrics(fb, chart, now);
+            profMark(6);   // mesure : paroles
 
             // Post-Song Stadium Crowd Cheering Finale Banner (before transitioning to Gig Summary)
             if (songOutroFrames > 0) drawStudioSongOutro(fb, g); // Interface Studio
