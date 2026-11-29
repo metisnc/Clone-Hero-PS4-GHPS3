@@ -1,125 +1,125 @@
 # Clone Hero PS4 — Guitar Edition
 
-Version de **Clone Hero PS4** pensée pour jouer avec une **guitare Guitar Hero PS3** (dongle USB) sur une PS4 jailbreakée, avec une interface en **français ou en anglais**.
+**English** · [Français](README.fr.md)
 
-*Fork of [rieuxmin/Clone-Hero-PS4](https://github.com/rieuxmin/Clone-Hero-PS4) (GPL-3.0) adding PS3 Guitar Hero USB dongle support, a guided audio/video calibration, a French translation and a redesigned interface.*
+A version of **Clone Hero PS4** built to be played with a **Guitar Hero PS3 guitar** (USB dongle) on a jailbroken PS4, with an interface in **English or French**. Fork of [rieuxmin/Clone-Hero-PS4](https://github.com/rieuxmin/Clone-Hero-PS4) (GPL-3.0).
 
-Testé sur **PS4 Pro, firmware 13.52, GoldHEN**, avec une guitare **Guitar Hero: Warriors of Rock PS3** (dongle `12ba:0100`).
+Tested on a **PS4 Pro, firmware 13.52, GoldHEN**, with a **Guitar Hero: Warriors of Rock PS3** guitar (dongle `12ba:0100`).
 
 ---
 
 ## Versions
 
-| Tag | Contenu |
+| Tag | Contents |
 |---|---|
-| **`v2.0`** | Interface **Studio** : refonte graphique complète (accueil, liste des morceaux, réglages, écran de jeu, pause, résultats, boutiques, fonds animés, Guide). |
-| `v1.0` | Guitare PS3, calibrage, traduction française et menus pilotables à la guitare, avec l'interface d'origine. |
+| **`v2.0`** | **Studio** interface: full visual redesign (home, song list, settings, gameplay screen, pause, results, stores, animated backgrounds, Guide). |
+| `v1.0` | PS3 guitar, calibration, French translation and guitar-driven menus, with the original interface. |
 
-Les deux versions sont figées par leur tag ; `main` suit la dernière.
+Both versions are frozen by their tag; `main` follows the latest one. The `.pkg` is attached to each [release](../../releases).
 
 ---
 
-## Ce qu'apporte ce fork
+## What this fork adds
 
-### Guitare Guitar Hero PS3 en USB
-- Le dongle n'est pas reconnu comme manette par la PS4 : le jeu le lit directement en USB (`sceUsbd`) et décode ses rapports HID.
-- **Frettes, médiator, whammy, Select, Start et bouton PS** fonctionnent, ainsi que l'**inclinaison** (Star Power en levant le manche).
-- La guitare peut être branchée ou débranchée à tout moment, la manette reste utilisable en parallèle.
-- Les menus se pilotent entièrement à la guitare, avec **auto-répétition** quand on maintient le médiator ; les aides à l'écran montrent les frettes à la place des symboles PlayStation.
+### Guitar Hero PS3 guitar over USB
+- The PS4 does not accept the dongle as a controller: the game reads it directly over USB (`sceUsbd`) and decodes its HID reports.
+- **Frets, strum bar, whammy, Select, Start and PS button** all work, as well as **tilt** (Star Power by raising the neck).
+- The guitar can be plugged in or unplugged at any time; the DualShock 4 keeps working alongside it.
+- Menus can be driven entirely with the guitar, with **auto-repeat** when holding the strum bar; on-screen hints show the frets instead of PlayStation symbols.
 
-| Guitare | Dans les menus | En jeu |
+| Guitar | In menus | In game |
 |---|---|---|
-| Frette verte | Valider | Note verte |
-| Frette rouge | Retour | Note rouge |
-| Frette jaune | Action secondaire | Note jaune |
-| Frettes bleue / orange | Onglet ou page précédent / suivant | Notes bleue / orange |
-| Médiator haut / bas | Se déplacer (maintenir pour défiler) | Gratter |
-| Select | Action de la touche carré | Star Power |
+| Green fret | Confirm | Green note |
+| Red fret | Back | Red note |
+| Yellow fret | Secondary action | Yellow note |
+| Blue / orange frets | Previous / next tab or page | Blue / orange notes |
+| Strum up / down | Move (hold to scroll) | Strum |
+| Select | Square button action | Star Power |
 | Start | Menu / options | Pause |
-| Whammy | — | Whammy sur les notes tenues |
-| Inclinaison | — | Star Power |
+| Whammy | — | Whammy on sustained notes |
+| Tilt | — | Star Power |
 
-### Calibrage simple et fiable
-- **Calibrage guidé en 2 étapes** (onglet Audio) : on gratte d'abord sur des clics sonores (décalage audio), puis au passage d'un repère à l'écran (décalage vidéo).
-- Le **décalage vidéo** se règle aussi **en direct dans le menu pause**.
-- **Tolérance de timing** réglable : Normale, Large (sensations proches de Guitar Hero) ou Très large.
-- **Calibrage de l'inclinaison** de la guitare.
-- Correction des HOPO (seuil MIDI) et du gratté après une HOPO jouée automatiquement.
+### Simple, reliable calibration
+- **Guided 2-step calibration** (Audio tab): first strum along with audible clicks (audio offset), then as a marker passes on screen (video offset).
+- The **video offset** can also be adjusted **live from the pause menu**.
+- Adjustable **timing tolerance**: Normal, Large (close to Guitar Hero's feel) or Extra large.
+- Guitar **tilt calibration**.
+- HOPO fixes (MIDI threshold) and lenient strumming after an automatically played HOPO.
 
-### Français et anglais
-- Langue choisie dans **Réglages → Thèmes → Langue / Language**, sauvegardée dans `settings.ini`.
-- Polices avec accents générées à la compilation ; traduction par dictionnaire testée en CI (`tools/lang_test.cpp`).
+### English and French
+- Language chosen in **Settings → Themes → Langue / Language**, saved in `settings.ini`.
+- Accented fonts generated at build time; dictionary-based translation tested in CI (`tools/lang_test.cpp`).
 
-### Interface Studio (v2.0)
-- Palette graphite sobre, une seule couleur d'accent (celle du thème choisi), lignes sans bordure.
-- Liste des morceaux en **mode liste par défaut**, indépendamment de la présence de la guitare.
-- Panneau contextuel dans les réglages : couleurs du thème, aperçu réel de la piste, test des frettes.
-- En jeu, seuls le cadre du score, la section en cours et les messages sont restylés : la piste, les notes, les flammes et les jauges restent ceux du jeu.
+### Studio interface (v2.0)
+- Sober graphite palette, a single accent color (taken from the chosen theme), borderless rows.
+- Song list in **list mode by default**, regardless of whether the guitar is connected.
+- Contextual panel in settings: theme colors, real highway preview, fret tester.
+- In game, only the score box, current section and messages are restyled: the highway, notes, flames and meters are left as they are.
 
 ---
 
 ## Installation
 
-1. Télécharger le `.pkg` (voir [Compilation](#compilation)).
-2. L'installer **depuis le PC** avec le *Package Installer* de GoldHEN.
-   Installé via un store homebrew, le jeu peut planter au lancement (erreur **CE-36329-3**).
-3. Pour mettre à jour : désinstaller l'ancienne version puis installer la nouvelle. Les morceaux, fonds et réglages de `/data/GH/` sont conservés.
-4. Au premier lancement, faire le **calibrage guidé** dans Réglages → Audio.
+1. Download the `.pkg` from the [releases](../../releases) (or build it, see [Building](#building)).
+2. Install it **from a PC** with GoldHEN's *Package Installer*.
+   Installed through a homebrew store, the game can crash on launch (error **CE-36329-3**).
+3. To update: uninstall the previous version, then install the new one. Songs, backgrounds and settings in `/data/GH/` are kept.
+4. On first launch, run the **guided calibration** in Settings → Audio.
 
 ---
 
-## Ajouter des morceaux
+## Adding songs
 
-- **Dans le jeu** : boutiques **Enchor.us** et **Rhythmverse**, téléchargement en un clic.
-- **Par FTP** (serveur FTP de GoldHEN, port `2121`) : copier les dossiers de morceaux dans `/data/GH/<Artiste - Titre>/`.
-- **Par clé USB** : dossier `GH/` à la racine (`/mnt/usb0/GH/`).
-- Un dossier contient `notes.chart` ou `notes.mid`, `song.ini` et l'audio (`.opus`, `.ogg`, `.mp3`, `.flac`, `.wav`).
-- Les fichiers `.sng` déposés dans `/data/GH/` sont décompressés automatiquement.
+- **In game**: **Enchor.us** and **Rhythmverse** stores, one-click download.
+- **Over FTP** (GoldHEN FTP server, port `2121`): copy song folders to `/data/GH/<Artist - Title>/`.
+- **From a USB drive**: a `GH/` folder at the root (`/mnt/usb0/GH/`).
+- A folder holds `notes.chart` or `notes.mid`, `song.ini` and the audio (`.opus`, `.ogg`, `.mp3`, `.flac`, `.wav`).
+- `.sng` files dropped into `/data/GH/` are unpacked automatically.
 
-### Fonds et pistes
-- **Fonds animés** : boutique intégrée (MyLiveWallpapers), ou vidéos `.mp4` H.264 1080p dans `/data/GH_backgrounds/`.
-- **Vidéo d'un morceau** : un `.mp4` placé dans le dossier du morceau est joué pendant ce morceau.
-- **Pistes personnalisées** : images `.png` / `.jpg` dans `/data/GH/highways/` ou `/mnt/usb0/GH/highways/`.
+### Backgrounds and highways
+- **Animated backgrounds**: built-in store (MyLiveWallpapers), or 1080p H.264 `.mp4` videos in `/data/GH_backgrounds/`.
+- **Song video**: an `.mp4` placed in a song's folder plays during that song.
+- **Custom highways**: `.png` / `.jpg` images in `/data/GH/highways/` or `/mnt/usb0/GH/highways/`.
 
 ---
 
-## Fichiers sur la PS4
+## Files on the PS4
 
-| Fichier | Rôle |
+| File | Purpose |
 |---|---|
-| `/data/GH/settings.ini` | Réglages (langue, calibrage, tolérance, thème, affichage…) |
-| `/data/GH/guitar.ini` | Facultatif : surcharge du décodage de la guitare (autre modèle de dongle) |
-| `/data/GH/input_log.txt` | Journal des frappes de la dernière partie (diagnostic du timing) |
+| `/data/GH/settings.ini` | Settings (language, calibration, tolerance, theme, layout…) |
+| `/data/GH/guitar.ini` | Optional: overrides the guitar decoding (other dongle models) |
+| `/data/GH/input_log.txt` | Input log of the last song played (timing diagnostics) |
 
 ---
 
-## Compilation
+## Building
 
-### Avec GitHub Actions (recommandé)
-Chaque push lance `.github/workflows/build.yml` : génération des polices, tests de la traduction, compilation avec **OpenOrbis Toolchain v0.5.4**, puis publication du `.pkg` en artefact `clone-hero-ps4-<commit>` (et de l'outil de test du dongle en `gh-dongle-tester-<commit>`).
+### With GitHub Actions (recommended)
+Every push runs `.github/workflows/build.yml`: font generation, translation tests, build with **OpenOrbis Toolchain v0.5.4**, then the `.pkg` is published as the `clone-hero-ps4-<commit>` artifact (and the dongle test tool as `gh-dongle-tester-<commit>`).
 
 ```bash
-gh run download <id-du-run> -n clone-hero-ps4-<sha-du-commit> -D dist/
+gh run download <run-id> -n clone-hero-ps4-<commit-sha> -D dist/
 ```
 
-### En local (Linux ou WSL2)
-1. Installer l'[OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain), `clang`, `lld`, `python3-pil` et `fonts-dejavu-core`.
-2. Générer les polices de l'interface : `python3 tools/gen_fonts.py > font_ui.h`
-3. Compiler : `./build_pkg.sh` → `hero_v1.63.pkg`
+### Locally (Linux or WSL2)
+1. Install the [OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain), `clang`, `lld`, `python3-pil` and `fonts-dejavu-core`.
+2. Generate the interface fonts: `python3 tools/gen_fonts.py > font_ui.h`
+3. Build: `./build_pkg.sh` → `hero_v1.63.pkg`
 
 ---
 
-## Pour aller plus loin
+## Going further
 
-- [FORK.md](FORK.md) : notes techniques sur le dongle (rapport HID relevé sur la guitare, chargement de `libSceUsbd`).
-- `tools/dongle_tester/` : petite appli PS4 qui affiche les rapports bruts du dongle, utile pour un autre modèle de guitare.
-- `gh_guitar.h` (lecture USB de la guitare), `lang.h` / `lang_fr.h` (traduction), `ui_studio.h` (interface Studio).
+- [FORK.md](FORK.md) (French): technical notes on the dongle (HID report captured from the guitar, loading `libSceUsbd`).
+- `tools/dongle_tester/`: a small PS4 app showing the dongle's raw reports, useful for another guitar model.
+- `gh_guitar.h` (USB guitar input), `lang.h` / `lang_fr.h` (translation), `ui_studio.h` (Studio interface).
 
 ---
 
-## Crédits et licence
+## Credits and license
 
-- Moteur et portage PS4 d'origine : **[rieuxmin/Clone-Hero-PS4](https://github.com/rieuxmin/Clone-Hero-PS4)** (base : release 1.63).
-- Formats de morceaux et boutiques : communauté Clone Hero, [Chorus Encore](https://enchor.us), [Rhythmverse](https://rhythmverse.co).
+- Original engine and PS4 port: **[rieuxmin/Clone-Hero-PS4](https://github.com/rieuxmin/Clone-Hero-PS4)** (based on release 1.63).
+- Song formats and stores: the Clone Hero community, [Chorus Encore](https://enchor.us), [Rhythmverse](https://rhythmverse.co).
 
-Projet sous licence **GNU GPL v3.0** — voir [LICENSE](LICENSE).
+Licensed under the **GNU GPL v3.0** — see [LICENSE](LICENSE).
