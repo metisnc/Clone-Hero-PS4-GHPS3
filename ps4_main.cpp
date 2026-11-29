@@ -2166,16 +2166,25 @@ static bool loadBackgroundToFb(uint32_t* fb, const std::string& path) {
     int imgW = 0, imgH = 0, imgCh = 0;
     unsigned char* data = stbi_load(path.c_str(), &imgW, &imgH, &imgCh, 4);
     if (!data || imgW <= 0 || imgH <= 0) return false;
+    // Remplit l'ecran sans deformer : echelle la plus grande des 2 axes, image centree, bords recadres ;
+    // filtrage bilineaire (une image 4:3 n'est plus etiree en largeur)
+    float sc = std::max((float)W / imgW, (float)H / imgH);
+    float offX = (imgW - W / sc) * 0.5f, offY = (imgH - H / sc) * 0.5f;
     for (int y = 0; y < H; y++) {
-        int srcY = (int)(((int64_t)y * imgH) / H);
-        if (srcY >= imgH) srcY = imgH - 1;
-        const uint8_t* srcRow = data + (size_t)srcY * imgW * 4;
+        float sy = offY + ((float)y + 0.5f) / sc - 0.5f;
+        int y0 = std::clamp((int)std::floor(sy), 0, imgH - 1), y1 = std::min(y0 + 1, imgH - 1);
+        int fy = (int)((sy - std::floor(sy)) * 256.0f);
+        const uint8_t* r0 = data + (size_t)y0 * imgW * 4;
+        const uint8_t* r1 = data + (size_t)y1 * imgW * 4;
         uint32_t* dstRow = fb + (size_t)y * W;
         for (int x = 0; x < W; x++) {
-            int srcX = (int)(((int64_t)x * imgW) / W);
-            if (srcX >= imgW) srcX = imgW - 1;
-            const uint8_t* p = srcRow + srcX * 4;
-            dstRow[x] = C(p[0], p[1], p[2]);
+            float sx = offX + ((float)x + 0.5f) / sc - 0.5f;
+            int x0 = std::clamp((int)std::floor(sx), 0, imgW - 1), x1 = std::min(x0 + 1, imgW - 1);
+            int fx = (int)((sx - std::floor(sx)) * 256.0f);
+            const uint8_t *a = r0 + x0 * 4, *b = r0 + x1 * 4, *c = r1 + x0 * 4, *d = r1 + x1 * 4;
+            uint32_t top = lerpCol(C(a[0], a[1], a[2]), C(b[0], b[1], b[2]), fx);
+            uint32_t bot = lerpCol(C(c[0], c[1], c[2]), C(d[0], d[1], d[2]), fx);
+            dstRow[x] = lerpCol(top, bot, fy);
         }
     }
     stbi_image_free(data);
@@ -4888,6 +4897,10 @@ static void* audioThread(void*) {
     int lastHandledFlubSeq = 0;
     int activeFlubVariant = 0;
     int activeFlubPos = FLUB_FRAMES;
+    // Sons du theme en cours de lecture (fausse note, activation de la Star Power)
+    const std::vector<short>* themeMissSnd = nullptr; size_t themeMissPos = 0;
+    const std::vector<short>* themeSpSnd = nullptr;   size_t themeSpPos = 0;
+    int lastHandledSpSeq = g_spSoundSeq.load();
     int lastHandledCheerSeq = 0;
     int activeCheerPos = CHEER_FRAMES;
     int singleTrackLowL = 0, singleTrackLowR = 0;
@@ -4917,9 +4930,22 @@ static void* audioThread(void*) {
         if (curFlubSeq != lastHandledFlubSeq) {
             lastHandledFlubSeq = curFlubSeq;
             if (g_flubSoundEnabled) {
-                activeFlubVariant = (curFlubSeq & 0x7FFFFFFF) % NUM_FLUB_VARIANTS;
-                activeFlubPos = 0;
+                ThemeSoundSet* ts = g_themeSounds.load();
+                if (ts && !ts->miss.empty()) {        // fausse note du theme, au hasard
+                    themeMissSnd = &ts->miss[(size_t)(curFlubSeq & 0x7FFFFFFF) % ts->miss.size()];
+                    themeMissPos = 0;
+                } else {
+                    activeFlubVariant = (curFlubSeq & 0x7FFFFFFF) % NUM_FLUB_VARIANTS;
+                    activeFlubPos = 0;
+                }
             }
+        }
+        // Activation de la Star Power : son du theme s'il en a un
+        int curSpSeq = g_spSoundSeq.load();
+        if (curSpSeq != lastHandledSpSeq) {
+            lastHandledSpSeq = curSpSeq;
+            ThemeSoundSet* ts = g_themeSounds.load();
+            if (ts && !ts->sp.empty()) { themeSpSnd = &ts->sp; themeSpPos = 0; }
         }
 
         // Check if song completion triggered the stadium crowd cheer & applause
@@ -5049,6 +5075,22 @@ static void* audioThread(void*) {
                 outPtr[f * 2 + 1] = (short)std::clamp(R, -32768, 32767);
             }
         }
+
+        // Sons du theme (stereo 48 kHz) : fausse note a ~75 %, Star Power a ~85 %
+        auto mixThemeSnd = [&](const std::vector<short>*& snd, size_t& pos, int gain256) {
+            if (!snd) return;
+            if (outPtr == silence) { memset(pcmBuf, 0, sizeof(pcmBuf)); outPtr = pcmBuf; }
+            size_t frames = snd->size() / 2;
+            for (int f = 0; f < GRAIN && pos < frames; f++, pos++) {
+                int L = (int)outPtr[f * 2]     + (((int)(*snd)[pos * 2] * gain256) >> 8);
+                int R = (int)outPtr[f * 2 + 1] + (((int)(*snd)[pos * 2 + 1] * gain256) >> 8);
+                outPtr[f * 2]     = (short)std::clamp(L, -32768, 32767);
+                outPtr[f * 2 + 1] = (short)std::clamp(R, -32768, 32767);
+            }
+            if (pos >= frames) snd = nullptr;
+        };
+        mixThemeSnd(themeMissSnd, themeMissPos, 192);
+        mixThemeSnd(themeSpSnd, themeSpPos, 218);
 
         // Mix active Stadium Crowd Cheering & Applause (plays during song finish & into Results screen)
         if (activeCheerPos < CHEER_FRAMES) {
@@ -5455,10 +5497,14 @@ static bool startSongSession(const SongEntry& se, int diffIdx, double customStar
         }
     }
 
+    // Decor de scene du theme (s'il est choisi) : une image au hasard a la place des videos de fond
+    std::string stageImg = themePickStageImage();
+    if (!stageImg.empty()) songBg = stageImg;
+
     // Open song's own .mp4 if present & prioritized; otherwise open selected/random background MP4!
     g_menuVideoModeActive = false;
     g_mp4Player.close();
-    openSongOrDefaultVideo(g_mp4Player, se.dir);
+    if (stageImg.empty()) openSongOrDefaultVideo(g_mp4Player, se.dir);
 
     if (g_randomHighwayEachSong) {
         fretboardTheme = pickRandomHighwayIndex(fretboardTheme);
@@ -6032,7 +6078,7 @@ int main() {
                 ensureMenuBackdropVideoOpen(false);
             }
 
-            const int subMenuCounts[6] = { 7, 6, 14, 9, 11, 0 };
+            const int subMenuCounts[6] = { 7, 6, 6 + TE_COUNT, 9, 11, 0 };
             int curSubMenuRows = subMenuCounts[g_settingsSubMenu];
             int totalBgDropdownItems = getBackgroundDropdownCount();
 
@@ -6664,8 +6710,8 @@ int main() {
                 } else {
                     settingsCursor = 0;
                 }
-                int rowPitch = (curSubMenuRows > 13) ? 59 : (curSubMenuRows > 11) ? 62 : (curSubMenuRows > 8) ? 68 : 74;
-                int rowH     = (curSubMenuRows > 13) ? 51 : (curSubMenuRows > 11) ? 54 : (curSubMenuRows > 8) ? 58 : 64;
+                int rowPitch = (curSubMenuRows > 15) ? 52 : (curSubMenuRows > 14) ? 56 : (curSubMenuRows > 13) ? 59 : (curSubMenuRows > 11) ? 62 : (curSubMenuRows > 8) ? 68 : 74;
+                int rowH     = (curSubMenuRows > 15) ? 45 : (curSubMenuRows > 14) ? 48 : (curSubMenuRows > 13) ? 51 : (curSubMenuRows > 11) ? 54 : (curSubMenuRows > 8) ? 58 : 64;
 
                 // Render Rows for Active Sub-Menu : dessin redirige vers l'interface Studio (ui_studio.h)
 #define drawTextHD(fb_, x_, y_, s_, ...) uiSettingsLabel(fb_, x_, y_, s_, isSel)
@@ -8991,6 +9037,11 @@ int main() {
                         inputLogf("%9.3f    -> COUP DANS LE VIDE (aucune note a jouer avec ces frettes)", le.t);
                 }
                 g.logEvents.clear();
+                {   // Star Power qui vient de s'activer : son du theme
+                    static bool s_prevSpActive = false;
+                    if (g.spActive && !s_prevSpActive) g_spSoundSeq.fetch_add(1);
+                    s_prevSpActive = g.spActive;
+                }
 
                 // Image lente (> 20 ms) : detail des etapes
                 if (g_profSlowPending) {

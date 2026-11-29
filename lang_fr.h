@@ -783,6 +783,8 @@ static const TrEntry g_trFr[] = {
     { "None", "Aucune" },
     { "Studio (glow)", "Studio (lueur)" },
     { "Studio flames", "Flammes Studio" },
+    { "Sounds", "Sons" },
+    { "Stage background", "Décor de scène" },
 };
 
 #endif // LANG_FR_H

@@ -27,11 +27,11 @@
 static const char* NOTE_THEMES_DIR = "/data/GH/themes";
 
 // ---------------------------------------------------------------- Elements reglables separement
-enum ThemeElem { TE_NOTES, TE_FRETS, TE_TRACK, TE_ROCK, TE_SP, TE_MULT, TE_FLAMES, TE_TAILS, TE_COUNT };
-static const char* g_themeElemKeys[TE_COUNT]  = { "notes", "frets", "track", "rock", "sp", "mult", "flames", "tails" };
+enum ThemeElem { TE_NOTES, TE_FRETS, TE_TRACK, TE_ROCK, TE_SP, TE_MULT, TE_FLAMES, TE_TAILS, TE_SOUNDS, TE_STAGE, TE_COUNT };
+static const char* g_themeElemKeys[TE_COUNT]  = { "notes", "frets", "track", "rock", "sp", "mult", "flames", "tails", "sounds", "stage" };
 static const char* g_themeElemLabels[TE_COUNT] = { "Notes", "Fret buttons", "Rails, strings and beat lines",
                                                    "Rock meter", "Star Power", "Multiplier", "Hit effect",
-                                                   "Sustain tails" };
+                                                   "Sustain tails", "Sounds", "Stage background" };
 
 // ---------------------------------------------------------------- Planches
 struct ThemeLevel { int w = 0, h = 0; std::vector<uint32_t> px; };   // (255 - alpha) << 24 | couleur premultipliee
@@ -86,6 +86,15 @@ static unsigned themeDirElemMask(const std::string& base) {
     if (themeFileExists(base + "/mult.png")) m |= 1u << TE_MULT;
     if (themeFileExists(base + "/hitflamesanimation.png") || themeFileExists(base + "/hitglow.png")) m |= 1u << TE_FLAMES;
     if (themeFileExists(base + "/tails/tail1.png")) m |= 1u << TE_TAILS;
+    if (themeFileExists(base + "/sounds/guitscw1.ogg") || themeFileExists(base + "/sounds/starpower.ogg")) m |= 1u << TE_SOUNDS;
+    if (DIR* sd = opendir((base + "/stages").c_str())) {          // decors de scene : au moins une image
+        struct dirent* se;
+        while ((se = readdir(sd)) != nullptr) {
+            std::string f = se->d_name;
+            if (f.size() > 4 && (f.compare(f.size() - 4, 4, ".png") == 0 || f.compare(f.size() - 4, 4, ".jpg") == 0)) { m |= 1u << TE_STAGE; break; }
+        }
+        closedir(sd);
+    }
     return m;
 }
 
@@ -241,6 +250,69 @@ static void loadThemeElem(NoteTheme& t, int e) {
 
 static std::unordered_map<uint64_t, ThemeLevel> g_themeExactCache;   // images a taille exacte (elements fixes)
 
+// ---------------------------------------------------------------- Sons du theme
+// Decodes au choix du theme (48 kHz stereo) ; le fil audio lit le jeu courant par un pointeur atomique.
+// Un jeu remplace n'est libere que 5 s plus tard (aucun son n'est encore en lecture).
+static std::string themeSelBase(const std::string& sel);   // defini plus bas (choix de flammes)
+struct ThemeSoundSet {
+    std::vector<std::vector<short>> miss;   // fausses notes (choisies au hasard)
+    std::vector<short> sp;                  // activation de la Star Power
+};
+static std::atomic<ThemeSoundSet*> g_themeSounds{nullptr};
+static std::vector<std::pair<uint64_t, ThemeSoundSet*>> g_themeSoundsRetired;
+static std::string g_themeSoundsName;
+static std::atomic<int> g_spSoundSeq{0};    // incremente a chaque activation de la Star Power
+
+static std::vector<short> themeLoadOgg48k(const std::string& path) {
+    std::vector<short> out;
+    int err = 0;
+    stb_vorbis* v = stb_vorbis_open_filename(path.c_str(), &err, nullptr);
+    if (!v) return out;
+    stb_vorbis_info info = stb_vorbis_get_info(v);
+    std::vector<short> raw;
+    short buf[4096];
+    int got;
+    while ((got = stb_vorbis_get_samples_short_interleaved(v, 2, buf, 4096)) > 0) raw.insert(raw.end(), buf, buf + got * 2);
+    stb_vorbis_close(v);
+    if (raw.empty() || info.sample_rate == 0) return out;
+    size_t inFrames = raw.size() / 2;
+    double step = (double)info.sample_rate / 48000.0;
+    size_t outFrames = (size_t)(inFrames / step);
+    out.resize(outFrames * 2);
+    for (size_t i = 0; i < outFrames; i++) {                 // reechantillonnage lineaire vers 48 kHz
+        double p = i * step;
+        size_t a = (size_t)p, b = std::min(a + 1, inFrames - 1);
+        float f = (float)(p - a);
+        for (int c = 0; c < 2; c++)
+            out[i * 2 + c] = (short)(raw[a * 2 + c] + (raw[b * 2 + c] - raw[a * 2 + c]) * f);
+    }
+    return out;
+}
+
+static void applyThemeSounds() {
+    std::string name = themeSelBase(g_themeElemSel[TE_SOUNDS]);
+    if (name == g_themeSoundsName && (name.empty() || g_themeSounds.load())) return;
+    g_themeSoundsName = name;
+    ThemeSoundSet* set = nullptr;
+    if (!name.empty()) {
+        set = new ThemeSoundSet();
+        std::string base = std::string(NOTE_THEMES_DIR) + "/" + name + "/sounds/";
+        for (int i = 1; i <= 9; i++) {
+            std::vector<short> s = themeLoadOgg48k(base + "guitscw" + std::to_string(i) + ".ogg");
+            if (!s.empty()) set->miss.push_back(std::move(s));
+        }
+        set->sp = themeLoadOgg48k(base + "starpower.ogg");
+        if (set->miss.empty() && set->sp.empty()) { delete set; set = nullptr; }
+    }
+    ThemeSoundSet* old = g_themeSounds.exchange(set);
+    uint64_t now = (uint64_t)sceKernelGetProcessTime();
+    if (old) g_themeSoundsRetired.push_back({ now, old });
+    for (auto it = g_themeSoundsRetired.begin(); it != g_themeSoundsRetired.end();) {
+        if (now - it->first > 5000000ull) { delete it->second; it = g_themeSoundsRetired.erase(it); }
+        else ++it;
+    }
+}
+
 // Flammes : "" = Studio (aucune flamme, rendu d'origine), "#studio" = flammes dessinees par le jeu (a choisir
 // soi-meme), "Nom" = flammes animees du theme, "Nom#glow" = lueur du theme. ("#none" : ancien choix, = Studio)
 static const char* THEME_FLAMES_NONE = "#none";
@@ -281,6 +353,7 @@ static void applyThemeSelections() {
         g_themeFor[e] = it != g_themeLoaded.end() ? &it->second : nullptr;
     }
     g_themeExactCache.clear();
+    applyThemeSounds();
 }
 
 // Theme d'un element ("" = Studio) ; tous les elements a la fois avec selectAllThemeElems
@@ -698,4 +771,23 @@ static std::string themeWholeName(bool& custom) {
     for (int e = 0; e < TE_COUNT; e++)
         if (g_themeElemSel[e] != themeExpectedSel(cand, e)) custom = true;
     return cand;
+}
+
+// Decor de scene du theme choisi pour un morceau : une image au hasard de <theme>/stages ("" si aucun)
+static std::string themePickStageImage() {
+    std::string name = themeSelBase(g_themeElemSel[TE_STAGE]);
+    if (name.empty()) return std::string();
+    std::string sdir = std::string(NOTE_THEMES_DIR) + "/" + name + "/stages";
+    std::vector<std::string> imgs;
+    if (DIR* d = opendir(sdir.c_str())) {
+        struct dirent* e;
+        while ((e = readdir(d)) != nullptr) {
+            std::string f = e->d_name;
+            if (f.size() > 4 && (f.compare(f.size() - 4, 4, ".png") == 0 || f.compare(f.size() - 4, 4, ".jpg") == 0))
+                imgs.push_back(sdir + "/" + f);
+        }
+        closedir(d);
+    }
+    if (imgs.empty()) return std::string();
+    return imgs[(size_t)((sceKernelGetProcessTime() / 1000) % imgs.size())];
 }
