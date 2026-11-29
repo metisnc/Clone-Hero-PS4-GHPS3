@@ -129,16 +129,32 @@ static void drawThemeCell(uint32_t* fb, const ThemeSheet& sh, int cols, int rows
         uint32_t bg = (b >> 8) & 0x00FF00FFu, brb = b & 0x00FF00FFu;
         return (((arb * (256 - f) + brb * f) >> 8) & 0x00FF00FFu) | ((ag * (256 - f) + bg * f) & 0xFF00FF00u);
     };
+    // Colonnes source pre-calculees une fois pour toute la case (au lieu d'un calcul flottant par pixel)
+    static int s_ix[W];
+    static uint16_t s_fx[W];
+    static bool s_in[W];
+    for (int px = x0; px <= x1; px++) {
+        float u = sx0 + ((float)px + 0.5f - (cx - dstW * 0.5f)) * k - 0.5f;
+        int ix = (int)std::floor(u);
+        s_ix[px] = ix;
+        s_fx[px] = (uint16_t)((u - ix) * 256.0f);
+        s_in[px] = (ix >= cxMin && ix + 1 <= cxMax && ix + 1 < sw);
+    }
     for (int py = y0; py <= y1; py++) {
         float v = sy0 + ((float)py + 0.5f - (cy - dstH * 0.5f)) * k - 0.5f;
         int iy = (int)std::floor(v);
         uint32_t fy = (uint32_t)((v - iy) * 256.0f);
+        if (iy + 1 < cyMin || iy > cyMax) continue;
         uint32_t* row = fb + (size_t)py * W;
+        const bool rowsIn = (iy >= cyMin && iy + 1 <= cyMax && iy + 1 < shh);
+        const uint32_t* r0 = spr + (size_t)std::clamp(iy, 0, shh - 1) * sw;
+        const uint32_t* r1 = spr + (size_t)std::clamp(iy + 1, 0, shh - 1) * sw;
         for (int px = x0; px <= x1; px++) {
-            float u = sx0 + ((float)px + 0.5f - (cx - dstW * 0.5f)) * k - 0.5f;
-            int ix = (int)std::floor(u);
-            uint32_t fx = (uint32_t)((u - ix) * 256.0f);
-            uint32_t t00 = texel(ix, iy), t10 = texel(ix + 1, iy), t01 = texel(ix, iy + 1), t11 = texel(ix + 1, iy + 1);
+            int ix = s_ix[px];
+            uint32_t fx = s_fx[px];
+            uint32_t t00, t10, t01, t11;
+            if (rowsIn && s_in[px]) { t00 = r0[ix]; t10 = r0[ix + 1]; t01 = r1[ix]; t11 = r1[ix + 1]; }
+            else { t00 = texel(ix, iy); t10 = texel(ix + 1, iy); t01 = texel(ix, iy + 1); t11 = texel(ix + 1, iy + 1); }
             if ((t00 & t10 & t01 & t11) >= 0xFF000000u) continue;
             uint32_t sp = lerp4(lerp4(t00, t10, fx), lerp4(t01, t11, fx), fy);
             uint32_t invA = sp >> 24;

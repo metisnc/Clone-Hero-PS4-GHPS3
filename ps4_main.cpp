@@ -116,7 +116,28 @@ static bool videoInit() {
     return true;
 }
 
+// Mesure du temps de calcul de chaque image (de la fin d'un flip au debut du suivant), ecrite dans le journal
+// de jeu toutes les 5 s pendant un morceau : une image de plus de 16,7 ms fait sauter un rafraichissement.
+static uint64_t g_perfLastEndUs = 0, g_perfSumUs = 0, g_perfMaxUs = 0;
+static int g_perfFrames = 0, g_perfSlow = 0, g_perfMissed = 0;
+static inline uint64_t perfNowUs() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000ull + (uint64_t)ts.tv_nsec / 1000ull;
+}
+
 static void flip() {
+    {
+        uint64_t t = perfNowUs();
+        if (g_perfLastEndUs) {
+            uint64_t work = t - g_perfLastEndUs;
+            if (work < 1000000ull) {
+                g_perfSumUs += work; g_perfFrames++;
+                if (work > g_perfMaxUs) g_perfMaxUs = work;
+                if (work > 16700ull) g_perfSlow++;
+            }
+        }
+    }
     // Single burst write from CPU-cached RAM to Write-Combined GPU memory
     memcpy(g_fb[g_cur], g_workFb, (size_t)W * H * 4);
     asm volatile("sfence" ::: "memory"); // Flush CPU Write-Combining write buffers to GDDR5
@@ -133,6 +154,14 @@ static void flip() {
         }
     }
     g_frameId++; g_cur ^= 1;
+    {
+        uint64_t t = perfNowUs();
+        if (g_perfLastEndUs) {
+            uint64_t period = t - g_perfLastEndUs;          // intervalle complet entre 2 images affichees
+            if (period < 1000000ull && period > 20000ull) g_perfMissed++;   // au moins un rafraichissement saute
+        }
+        g_perfLastEndUs = t;
+    }
 
     // CRITICAL: Dismiss PS4 OS startup loading / blue splash screen so rendered frame is displayed!
     static bool s_splashHidden = false;
@@ -1542,7 +1571,9 @@ static void drawCloneHeroScoreBoxHUD(uint32_t* fb, const Game& g, const Chart& c
         for (int py = by0; py <= by1; py++) {
             for (int px = bx0; px <= bx1; px++) {
                 float dx = (float)px + 0.5f - orbCx, dy = (float)py + 0.5f - orbCy;
-                float rr = std::sqrt(dx * dx + dy * dy);
+                float d2 = dx * dx + dy * dy;
+                if (d2 < (rIn - 1.0f) * (rIn - 1.0f) || d2 > (rOut + 1.0f) * (rOut + 1.0f)) continue;   // hors couronne
+                float rr = std::sqrt(d2);
                 float covR = std::clamp(std::min(rr - rIn, rOut - rr) + 0.5f, 0.0f, 1.0f);
                 if (covR <= 0.0f) continue;
                 float ang = std::atan2(dx, -dy) / 6.2831853f;   // 0 en haut, sens horaire
@@ -3099,6 +3130,7 @@ static constexpr int GEM_ANCHOR_Y = 88;
 static constexpr float GEM_REF_RX = 80.0f;
 static constexpr float GEM_REF_RY = 41.2f;
 static uint32_t g_gemSpriteCache[7][2][2][GEM_SPR_W * GEM_SPR_H];
+static int16_t  g_gemSpanL[7][2][2][GEM_SPR_H], g_gemSpanR[7][2][2][GEM_SPR_H];   // colonnes visibles par ligne
 static bool     g_gemSpriteBaked[7][2][2] = {};
 
 static int getGemPaletteIndex(uint32_t laneCol, bool isMissed) {
@@ -3124,6 +3156,14 @@ static void drawCloneHeroGem(uint32_t* fb, float cx, float cy, float rx, float r
             });
         g_gemSpriteBaked[palIdx][hopoIdx][spIdx] = true;
         g_cachedLyricActiveIdx = -999;
+        const uint32_t* bs = g_gemSpriteCache[palIdx][hopoIdx][spIdx];
+        for (int sy = 0; sy < GEM_SPR_H; sy++) {
+            int L = GEM_SPR_W, R = -1;
+            for (int sx = 0; sx < GEM_SPR_W; sx++)
+                if ((bs[sy * GEM_SPR_W + sx] >> 24) < 255) { if (sx < L) L = sx; R = sx; }
+            g_gemSpanL[palIdx][hopoIdx][spIdx][sy] = (int16_t)L;
+            g_gemSpanR[palIdx][hopoIdx][spIdx][sy] = (int16_t)R;
+        }
     }
 
     const uint32_t* spr = g_gemSpriteCache[palIdx][hopoIdx][spIdx];
@@ -3158,19 +3198,40 @@ static void drawCloneHeroGem(uint32_t* fb, float cx, float cy, float rx, float r
     };
     vFixed -= 1 << 15;
     uStartFixed -= 1 << 15;
+    const int16_t* spanL = g_gemSpanL[palIdx][hopoIdx][spIdx];
+    const int16_t* spanR = g_gemSpanR[palIdx][hopoIdx][spIdx];
     for (int py = y0; py <= y1; py++, vFixed += stepV) {
         int sy = vFixed >> 16;
         if (sy < -1 || sy >= GEM_SPR_H) continue;
+        // Colonnes visibles des 2 lignes source utilisees : on saute tout le reste de la ligne
+        int L = GEM_SPR_W, R = -1;
+        if (sy >= 0)            { L = std::min(L, (int)spanL[sy]);     R = std::max(R, (int)spanR[sy]); }
+        if (sy + 1 < GEM_SPR_H) { L = std::min(L, (int)spanL[sy + 1]); R = std::max(R, (int)spanR[sy + 1]); }
+        if (R < L) continue;
         uint32_t fy = ((uint32_t)vFixed >> 8) & 0xFF;
         uint32_t* dstRow = fb + (size_t)py * W;
+        int pxA = x0, pxB = x1;
+        {
+            long long a = ((long long)(L - 1) << 16) - uStartFixed;
+            long long b = ((long long)(R + 1) << 16) - uStartFixed;
+            if (a > 0) pxA = std::max(x0, x0 + (int)(a / stepU));
+            pxB = std::min(x1, x0 + (int)(b / stepU) + 1);
+        }
+        const bool rowsInside = (sy >= 0 && sy + 1 < GEM_SPR_H);
+        const uint32_t* r0 = spr + (size_t)std::max(0, sy) * GEM_SPR_W;
+        const uint32_t* r1 = spr + (size_t)std::min(GEM_SPR_H - 1, sy + 1) * GEM_SPR_W;
 
-        int uFixed = uStartFixed;
-        for (int px = x0; px <= x1; px++, uFixed += stepU) {
+        int uFixed = uStartFixed + (pxA - x0) * stepU;
+        for (int px = pxA; px <= pxB; px++, uFixed += stepU) {
             int sx = uFixed >> 16;
             if (sx < -1 || sx >= GEM_SPR_W) continue;
             uint32_t fx = ((uint32_t)uFixed >> 8) & 0xFF;
-            uint32_t t00 = texel(sx, sy), t10 = texel(sx + 1, sy);
-            uint32_t t01 = texel(sx, sy + 1), t11 = texel(sx + 1, sy + 1);
+            uint32_t t00, t10, t01, t11;
+            if (rowsInside && sx >= 0 && sx + 1 < GEM_SPR_W) {   // cas courant : lecture directe
+                t00 = r0[sx]; t10 = r0[sx + 1]; t01 = r1[sx]; t11 = r1[sx + 1];
+            } else {
+                t00 = texel(sx, sy); t10 = texel(sx + 1, sy); t01 = texel(sx, sy + 1); t11 = texel(sx + 1, sy + 1);
+            }
             if ((t00 & t10 & t01 & t11) >= 0xFF000000u) continue;   // 4 texels totalement transparents
             uint32_t sp = lerp4(lerp4(t00, t10, fx), lerp4(t01, t11, fx), fy);
             uint32_t invA = sp >> 24;
@@ -5208,6 +5269,7 @@ static bool startSongSession(const SongEntry& se, int diffIdx, double customStar
         uiTextRaw(lfb, W / 2, 470 + uiLineHeight(UIF_TITLE) + 8, se.artist.c_str(), UI_TEXT2, UIF_BODY, UI_ALIGN_CENTER, 1500);
         flip();
         prebakeGameplaySprites(g_workFb);
+        g_perfSumUs = 0; g_perfMaxUs = 0; g_perfFrames = 0; g_perfSlow = 0; g_perfMissed = 0;
     }
     g_appState.store(STATE_TRACKLIST);
 
@@ -8810,6 +8872,13 @@ int main() {
                         inputLogf("%9.3f    -> COUP DANS LE VIDE (aucune note a jouer avec ces frettes)", le.t);
                 }
                 g.logEvents.clear();
+
+                // Mesure de fluidite (toutes les 300 images ~ 5 s)
+                if (g_perfFrames >= 300) {
+                    inputLogf("# perf %7.1f s : calcul moyen %.1f ms, max %.1f ms, %d images > 16,7 ms, %d rafraichissements sautes",
+                              now, g_perfSumUs / 1000.0 / g_perfFrames, g_perfMaxUs / 1000.0, g_perfSlow, g_perfMissed);
+                    g_perfSumUs = 0; g_perfMaxUs = 0; g_perfFrames = 0; g_perfSlow = 0; g_perfMissed = 0;
+                }
 
                 // Sync Guitar Hero miss/overstrum flub sound & guitar stem muting to audio thread
                 g_guitarStemMuted.store(g.guitarMuted);
