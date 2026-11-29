@@ -5352,6 +5352,15 @@ static void renderMenuBackdrop(uint32_t* fb, int darkenAlpha = 22) {
 
 // ---------------------------------------------------------------- Load Song & Difficulty
 static bool startSongSession(const SongEntry& se, int diffIdx, double customStartSec, Chart& chart, Game& game) {
+    // Ecran de chargement (Interface Studio) : le decodage de l audio peut prendre quelques secondes
+    if (g_workFb) {
+        uint32_t* lfb = g_workFb;
+        uiPageBackground(lfb);
+        uiText(lfb, W / 2, 420, "Loading...", UI_TEXT3, UIF_BODY, UI_ALIGN_CENTER);
+        uiTextRaw(lfb, W / 2, 470, se.title.c_str(), UI_TEXT, UIF_TITLE, UI_ALIGN_CENTER, 1500);
+        uiTextRaw(lfb, W / 2, 470 + uiLineHeight(UIF_TITLE) + 8, se.artist.c_str(), UI_TEXT2, UIF_BODY, UI_ALIGN_CENTER, 1500);
+        flip();
+    }
     g_appState.store(STATE_TRACKLIST);
 
     game.toleranceExtra = timingToleranceSec(); // fenetres de jugement + tolerance choisie
