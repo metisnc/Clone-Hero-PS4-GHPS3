@@ -694,6 +694,34 @@ static void studioHitGlow(uint32_t* fb, float cx, float cy, float laneW, double 
     }
 }
 
+// Lueur du theme (image en niveaux de gris sur fond noir) ajoutee en lumiere, teintee a la couleur de la frette
+static void themeGlowAt(uint32_t* fb, const ThemeSheet& g, float cx, float cy, float size, float inten, uint32_t tint) {
+    if (!g.ok() || size < 2.0f || inten <= 0.0f) return;
+    int lvl = themePickLevel(g, (float)g.w0() / size);
+    const ThemeLevel& L = g.lv[lvl];
+    int x0 = std::max(0, (int)(cx - size * 0.5f)), x1 = std::min(W - 1, (int)(cx + size * 0.5f));
+    int y0 = std::max(0, (int)(cy - size * 0.5f)), y1 = std::min(H - 1, (int)(cy + size * 0.5f));
+    uint32_t tr = (tint >> 16) & 0xFF, tg = (tint >> 8) & 0xFF, tb = tint & 0xFF;
+    for (int py = y0; py <= y1; py++) {
+        float v = ((float)py + 0.5f - (cy - size * 0.5f)) / size * (L.h - 1);
+        int iy = std::clamp((int)v, 0, L.h - 1);
+        uint32_t* row = fb + (size_t)py * W;
+        const uint32_t* srow = L.px.data() + (size_t)iy * L.w;
+        for (int px = x0; px <= x1; px++) {
+            float u = ((float)px + 0.5f - (cx - size * 0.5f)) / size * (L.w - 1);
+            uint32_t sp = srow[std::clamp((int)u, 0, L.w - 1)];
+            uint32_t lum = (((sp >> 16) & 0xFF) * 77 + ((sp >> 8) & 0xFF) * 151 + (sp & 0xFF) * 28) >> 8;
+            lum = (uint32_t)(lum * inten);
+            if (!lum) continue;
+            uint32_t d = row[px];
+            uint32_t r = std::min(255u, ((d >> 16) & 0xFF) + ((lum * (tr + 255) / 2) >> 8));
+            uint32_t gg = std::min(255u, ((d >> 8) & 0xFF) + ((lum * (tg + 255) / 2) >> 8));
+            uint32_t b = std::min(255u, (d & 0xFF) + ((lum * (tb + 255) / 2) >> 8));
+            row[px] = 0xFF000000u | (r << 16) | (gg << 8) | b;
+        }
+    }
+}
+
 // Flamme du theme au-dessus d'un bouton touche : animation sur fond noir (ajout de lumiere). age : 0 .. 0,38 s.
 static bool themeDrawHitFlame(uint32_t* fb, float cx, float baseY, float laneW, double age, uint32_t tint) {
     if (g_flamesNone) {                            // Studio : lueur de la couleur de la note (pas de flamme)
@@ -706,33 +734,7 @@ static bool themeDrawHitFlame(uint32_t* fb, float cx, float baseY, float laneW, 
         const ThemeSheet& g = t.hitGlow;
         if (!g.ok() || age > 0.25) return g.ok();
         float k = (float)(age / 0.25);
-        float size = laneW * (0.9f + 0.7f * k);
-        float inten = (1.0f - k) * (1.0f - k);
-        int lvl = themePickLevel(g, (float)g.w0() / size);
-        const ThemeLevel& L = g.lv[lvl];
-        float cy = baseY - laneW * 0.12f;
-        int x0 = std::max(0, (int)(cx - size * 0.5f)), x1 = std::min(W - 1, (int)(cx + size * 0.5f));
-        int y0 = std::max(0, (int)(cy - size * 0.5f)), y1 = std::min(H - 1, (int)(cy + size * 0.5f));
-        uint32_t tr = (tint >> 16) & 0xFF, tg = (tint >> 8) & 0xFF, tb = tint & 0xFF;
-        for (int py = y0; py <= y1; py++) {
-            float v = ((float)py + 0.5f - (cy - size * 0.5f)) / size * (L.h - 1);
-            int iy = std::clamp((int)v, 0, L.h - 1);
-            uint32_t* row = fb + (size_t)py * W;
-            const uint32_t* srow = L.px.data() + (size_t)iy * L.w;
-            for (int px = x0; px <= x1; px++) {
-                float u = ((float)px + 0.5f - (cx - size * 0.5f)) / size * (L.w - 1);
-                uint32_t sp = srow[std::clamp((int)u, 0, L.w - 1)];
-                // luminosite de la lueur (image en niveaux de gris sur fond noir) x couleur de la frette
-                uint32_t lum = (((sp >> 16) & 0xFF) * 77 + ((sp >> 8) & 0xFF) * 151 + (sp & 0xFF) * 28) >> 8;
-                lum = (uint32_t)(lum * inten);
-                if (!lum) continue;
-                uint32_t d = row[px];
-                uint32_t r = std::min(255u, ((d >> 16) & 0xFF) + ((lum * (tr + 255) / 2) >> 8));
-                uint32_t gg = std::min(255u, ((d >> 8) & 0xFF) + ((lum * (tg + 255) / 2) >> 8));
-                uint32_t b = std::min(255u, (d & 0xFF) + ((lum * (tb + 255) / 2) >> 8));
-                row[px] = 0xFF000000u | (r << 16) | (gg << 8) | b;
-            }
-        }
+        themeGlowAt(fb, g, cx, baseY - laneW * 0.12f, laneW * (0.9f + 0.7f * k), (1.0f - k) * (1.0f - k), tint);
         return true;
     }
     if (!t.flameAnim.ok()) return false;
@@ -792,4 +794,28 @@ static std::string themePickStageImage() {
     }
     if (imgs.empty()) return std::string();
     return imgs[(size_t)((sceKernelGetProcessTime() / 1000) % imgs.size())];
+}
+
+// Effet pendant une note longue tenue (partie de Hit effect). Renvoie faux pour le rendu Studio : l'appelant
+// dessine alors les etincelles Studio. Theme avec flammes : la flamme reste allumee en boucle ;
+// theme avec lueur : la lueur pulse doucement.
+static bool themeDrawHoldEffect(uint32_t* fb, float cx, float baseY, float laneW, double now, uint32_t tint) {
+    if (g_flamesNone || g_themeElemSel[TE_FLAMES] == THEME_FLAMES_STUDIO) return false;
+    const NoteTheme& t = TH(TE_FLAMES);
+    if (g_flamesGlow) {
+        if (!t.hitGlow.ok()) return false;
+        float pulse = 0.5f + 0.5f * std::sin((float)now * 9.0f);
+        themeGlowAt(fb, t.hitGlow, cx, baseY - laneW * 0.12f, laneW * (1.0f + 0.15f * pulse), 0.55f + 0.35f * pulse, tint);
+        return true;
+    }
+    if (!t.flameAnim.ok()) return false;
+    const ThemeSheet& s = t.flameAnim;
+    int frames = std::max(1, (int)std::lround((double)s.w0() / (s.h0() * 0.5)));
+    // Boucle sur le milieu de l'animation (flamme haute), 14 images par seconde
+    int a = std::min(frames - 1, frames / 3), b = std::max(a + 1, frames - frames / 4);
+    int f = a + (int)((int64_t)(now * 14.0) % (b - a));
+    float w = laneW * 0.95f;
+    float h = w * (float)s.h0() / ((float)s.w0() / frames);
+    drawThemeCellExact(fb, s, frames, 1, f, 0, cx, baseY - h * 0.5f + h * 0.12f, w, 0.0f, true);
+    return true;
 }

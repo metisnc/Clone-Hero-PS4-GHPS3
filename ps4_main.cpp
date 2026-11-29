@@ -9511,7 +9511,9 @@ int main() {
         for (int l = 0; l < 5; l++) {
             float rxCenter = hitX0 + (l + 0.5f) * hitLaneW;
             if (activeSustainLane[l]) {
-                drawSustainActiveFlare(fb, rxCenter, (float)HIT_Y, now, g.spActive, col[l], bright[l], whammyAmt);
+                // Note tenue : effet du Hit effect choisi (etincelles Studio, flamme en boucle ou lueur du theme)
+                if (!themeDrawHoldEffect(fb, rxCenter, (float)HIT_Y, hitLaneW, now, bright[l]))
+                    drawSustainActiveFlare(fb, rxCenter, (float)HIT_Y, now, g.spActive, col[l], bright[l], whammyAmt);
             }
             double flameAge = now - g.laneFlameTime[l];
             if (flameAge >= 0.0 && flameAge <= 0.38) {
