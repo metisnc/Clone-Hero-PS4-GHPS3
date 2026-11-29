@@ -5376,6 +5376,8 @@ static void prebakeGameplaySprites(uint32_t* fb) {
 // Petite scene animee dans le cadre (x, y, w, h) : l'element de la ligne selectionnee avec le theme choisi
 // (ou le rendu Studio). row : 0 theme de jeu, 1..TE_COUNT elements, TE_COUNT + 1 bouton allume.
 static void drawThemeElemPreviewInner(uint32_t* fb, int x, int y, int w, int h, int row);
+static void drawReceptorHitFlameScaled(uint32_t* fb, float cx, float cy, double age, uint32_t col, uint32_t bright,
+                                       double now, int lane, float scale);
 // Apercu limite a son cadre : les effets qui depassent au-dessus (flammes) sont effaces apres le dessin
 static void drawThemeElemPreview(uint32_t* fb, int x, int y, int w, int h, int row) {
     const int band = std::min(y, 260);                    // hauteur sauvegardee au-dessus du cadre
@@ -5502,7 +5504,7 @@ static void drawThemeElemPreviewInner(uint32_t* fb, int x, int y, int w, int h, 
             double age = lastHit[l];
             if (age < 0 || age > 0.38) continue;
             if (!themeDrawHitFlame(fb, laneAt(l, 1.0f), hitY, botW / 5.0f, age, lb[l]))
-                drawReceptorHitFlame(fb, laneAt(l, 1.0f), hitY, age, false, lc[l], lb[l], t, l);
+                drawReceptorHitFlameScaled(fb, laneAt(l, 1.0f), hitY, age, lc[l], lb[l], t, l, botW / 5.0f / 168.0f);
         }
         // 6. Jauges et multiplicateur
         float rock = 0.55f + 0.35f * (float)sin(t * 0.7), sp = 0.5f + 0.5f * (float)sin(t * 0.5);
@@ -5592,7 +5594,7 @@ static void drawThemeElemPreviewInner(uint32_t* fb, int x, int y, int w, int h, 
             double age = fmod(t, 0.8);
             drawCloneHeroReceptor(fb, cx, by, rx, rx * 0.425f, lc[2], lb[2], false, true, age < 0.25);
             if (age <= 0.38 && !themeDrawHitFlame(fb, cx, by, bigLane, age, lb[2]))
-                drawReceptorHitFlame(fb, cx, by, age, false, lc[2], lb[2], t, 2);
+                drawReceptorHitFlameScaled(fb, cx, by, age, lc[2], lb[2], t, 2, bigLane / 168.0f);
             break;
         }
         case TE_TAILS: {
@@ -5654,6 +5656,50 @@ static void drawThemeElemPreviewInner(uint32_t* fb, int x, int y, int w, int h, 
         default:                                        // sons : rien a montrer
             uiText(fb, (int)cx, (int)cy - 14, "Heard during the song", UI_TEXT3, UIF_SMALL, UI_ALIGN_CENTER);
             break;
+    }
+}
+
+// Flamme Studio reduite (apercus des reglages) : dessinee a sa taille normale sur fond noir puis sur fond blanc
+// dans la zone de travail (pour retrouver sa transparence), puis reduite avec filtrage bilineaire autour du bouton.
+static void drawReceptorHitFlameScaled(uint32_t* fb, float cx, float cy, double age, uint32_t col, uint32_t bright,
+                                       double now, int lane, float scale) {
+    if (scale >= 0.95f) { drawReceptorHitFlame(fb, cx, cy, age, false, col, bright, now, lane); return; }
+    const int BW = 320, BH = 420, OX = 160, OY = 380, WHITE = 640;   // zone : 320 x 420, bouton en (160, 380)
+    if (BH > SPRITE_SS_MAX_H || WHITE + BW > W) return;
+    for (int y = 0; y < BH; y++) {
+        uint32_t* row = g_spriteBakeScratch + (size_t)y * W;
+        for (int x = 0; x < BW; x++) { row[x] = C(0, 0, 0); row[WHITE + x] = C(255, 255, 255); }
+    }
+    drawReceptorHitFlame(g_spriteBakeScratch, (float)OX, (float)OY, age, false, col, bright, now, lane);
+    drawReceptorHitFlame(g_spriteBakeScratch, (float)(WHITE + OX), (float)OY, age, false, col, bright, now, lane);
+    const float inv = 1.0f / scale;
+    int x0 = std::max(0, (int)(cx - OX * scale)), x1 = std::min(W - 1, (int)(cx + (BW - OX) * scale));
+    int y0 = std::max(0, (int)(cy - OY * scale)), y1 = std::min(H - 1, (int)(cy + (BH - OY) * scale));
+    for (int py = y0; py <= y1; py++) {
+        float sy = OY + ((float)py + 0.5f - cy) * inv - 0.5f;
+        int iy = std::clamp((int)sy, 0, BH - 2);
+        int fy = (int)((sy - iy) * 256.0f);
+        uint32_t* drow = fb + (size_t)py * W;
+        for (int px = x0; px <= x1; px++) {
+            float sx = OX + ((float)px + 0.5f - cx) * inv - 0.5f;
+            int ix = std::clamp((int)sx, 0, BW - 2);
+            int fx = (int)((sx - ix) * 256.0f);
+            const uint32_t* r0 = g_spriteBakeScratch + (size_t)iy * W;
+            const uint32_t* r1 = r0 + W;
+            uint32_t blk = lerpCol(lerpCol(r0[ix], r0[ix + 1], fx), lerpCol(r1[ix], r1[ix + 1], fx), fy);
+            uint32_t wht = lerpCol(lerpCol(r0[WHITE + ix], r0[WHITE + ix + 1], fx), lerpCol(r1[WHITE + ix], r1[WHITE + ix + 1], fx), fy);
+            // alpha = 1 - (blanc - noir) ; couleur premultipliee = rendu sur noir
+            int inv8 = (((int)((wht >> 16) & 0xFF) - (int)((blk >> 16) & 0xFF)) + ((int)((wht >> 8) & 0xFF) - (int)((blk >> 8) & 0xFF)) +
+                        ((int)(wht & 0xFF) - (int)(blk & 0xFF))) / 3;
+            int a = 255 - std::clamp(inv8, 0, 255);
+            if (a <= 2) continue;
+            uint32_t d = drow[px];
+            int ia = 255 - a;
+            uint32_t rr = std::min(255u, ((blk >> 16) & 0xFF) + ((((d >> 16) & 0xFF) * ia) >> 8));
+            uint32_t gg = std::min(255u, ((blk >> 8) & 0xFF) + ((((d >> 8) & 0xFF) * ia) >> 8));
+            uint32_t bb = std::min(255u, (blk & 0xFF) + (((d & 0xFF) * ia) >> 8));
+            drow[px] = 0xFF000000u | (rr << 16) | (gg << 8) | bb;
+        }
     }
 }
 
