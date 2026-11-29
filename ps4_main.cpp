@@ -6800,7 +6800,7 @@ int main() {
                                 if (custom) v = hdTr("Custom");
                             } else {
                                 v = g_themeElemSel[r - 5];
-                                if (r - 5 == TE_FLAMES && v.empty()) v = hdTr("Studio (none)");
+                                if (r - 5 == TE_FLAMES && v.empty()) v = hdTr("Studio (glow)");
                                 else if (v == THEME_FLAMES_STUDIO) v = hdTr("Studio flames");
                                 else if (v.find("#glow") != std::string::npos) v = themeSelBase(v) + " (" + hdTr("glow") + ")";
                                 else if (r - 5 == TE_FLAMES) v = v + " (" + hdTr("flames") + ")";
@@ -9412,7 +9412,7 @@ int main() {
             bool isHeld = ((held >> l) & 1) != 0;
             bool laneEnabled = (l < activeLanesForDiff);
             double flameAge = now - g.laneFlameTime[l];
-            bool isSustainedOrHit = g_fretHitLight && (activeSustainLane[l] || (flameAge >= 0.0 && flameAge <= 0.18));
+            bool isSustainedOrHit = g_fretHitLight && (activeSustainLane[l] || (flameAge >= 0.0 && flameAge <= 0.25));
             float radX = hitLaneW * 0.465f;
             float radY = radX * 0.425f;
             drawCloneHeroReceptor(fb, rxCenter, (float)HIT_Y, radX, radY, col[l], bright[l], isHeld, laneEnabled, isSustainedOrHit);

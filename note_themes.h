@@ -581,9 +581,50 @@ static bool themeDrawMultiplier(uint32_t* fb, float cx, float cy, int mult, bool
     return true;
 }
 
+// Effet Studio d'une note touchee : halo de la couleur de la note qui s'elargit au-dessus du bouton, et anneau
+// fin qui part vers l'exterieur ; le tout s'estompe en 0,3 s (ajout de lumiere, bords lisses)
+static void studioHitGlow(uint32_t* fb, float cx, float cy, float laneW, double age, uint32_t col) {
+    if (age < 0.0 || age > 0.30) return;
+    float k = (float)(age / 0.30);
+    float fade = (1.0f - k) * (1.0f - k);
+    float rx = laneW * (0.42f + 0.30f * k), ry = rx * 0.48f;               // halo
+    float ringR = laneW * (0.40f + 0.45f * k), ringW = 3.0f + 3.0f * (1.0f - k);   // anneau
+    float ext = std::max(rx, ringR + ringW) + 2.0f;
+    uint32_t cr = (col >> 16) & 0xFF, cg = (col >> 8) & 0xFF, cb = col & 0xFF;
+    int x0 = std::max(0, (int)(cx - ext)), x1 = std::min(W - 1, (int)(cx + ext));
+    int y0 = std::max(0, (int)(cy - ext * 0.48f)), y1 = std::min(H - 1, (int)(cy + ext * 0.48f));
+    for (int py = y0; py <= y1; py++) {
+        uint32_t* row = fb + (size_t)py * W;
+        float dy = ((float)py + 0.5f - cy) / 0.48f;                          // ellipse aplatie (perspective)
+        for (int px = x0; px <= x1; px++) {
+            float dx = (float)px + 0.5f - cx;
+            float d = std::sqrt(dx * dx + dy * dy);
+            float hd = d / rx;
+            float halo = hd < 1.0f ? (1.0f - hd * hd) : 0.0f;              // doux au centre, nul au bord
+            float rd = std::fabs(d - ringR);
+            float ring = rd < ringW ? (1.0f - rd / ringW) : 0.0f;
+            float a = (halo * 0.85f + ring * 0.75f) * fade;
+            if (a <= 0.01f) continue;
+            uint32_t add = (uint32_t)(a * 255.0f);
+            uint32_t d0 = row[px];
+            // couleur de la note eclaircie vers le blanc au centre du halo
+            uint32_t wr = std::min(255u, cr + (uint32_t)((255 - cr) * halo * 0.5f));
+            uint32_t wg = std::min(255u, cg + (uint32_t)((255 - cg) * halo * 0.5f));
+            uint32_t wb = std::min(255u, cb + (uint32_t)((255 - cb) * halo * 0.5f));
+            uint32_t r = std::min(255u, ((d0 >> 16) & 0xFF) + ((wr * add) >> 8));
+            uint32_t g = std::min(255u, ((d0 >> 8) & 0xFF) + ((wg * add) >> 8));
+            uint32_t b = std::min(255u, (d0 & 0xFF) + ((wb * add) >> 8));
+            row[px] = 0xFF000000u | (r << 16) | (g << 8) | b;
+        }
+    }
+}
+
 // Flamme du theme au-dessus d'un bouton touche : animation sur fond noir (ajout de lumiere). age : 0 .. 0,38 s.
 static bool themeDrawHitFlame(uint32_t* fb, float cx, float baseY, float laneW, double age, uint32_t tint) {
-    if (g_flamesNone) return true;                 // aucune flamme : rien a dessiner (pas de flamme Studio non plus)
+    if (g_flamesNone) {                            // Studio : lueur de la couleur de la note (pas de flamme)
+        studioHitGlow(fb, cx, baseY, laneW, age, tint);
+        return true;
+    }
     const NoteTheme& t = TH(TE_FLAMES);
     if (g_flamesGlow) {
         // Lueur : eclat a la couleur de la frette, qui grandit et s'estompe en 0,25 s (ajout de lumiere)
