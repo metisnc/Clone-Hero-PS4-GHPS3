@@ -6085,7 +6085,7 @@ int main() {
                 ensureMenuBackdropVideoOpen(false);
             }
 
-            const int subMenuCounts[6] = { 7, 6, 6 + TE_COUNT, 9, 11, 0 };
+            const int subMenuCounts[7] = { 7, 6, 4, 9, 11, 0, 2 + TE_COUNT };
             int curSubMenuRows = subMenuCounts[g_settingsSubMenu];
             int totalBgDropdownItems = getBackgroundDropdownCount();
 
@@ -6244,12 +6244,12 @@ int main() {
             } else {
                 // L1 / R1 Sub-Menu Tab Switching (6 tabs: 0..5)
                 if (pressed & ORBIS_PAD_BUTTON_L1) {
-                    g_settingsSubMenu = (g_settingsSubMenu - 1 + 6) % 6;
+                    g_settingsSubMenu = settingsTabStep(g_settingsSubMenu, -1);
                     curSubMenuRows = subMenuCounts[g_settingsSubMenu];
                     settingsCursor = 0;
                 }
                 if (pressed & ORBIS_PAD_BUTTON_R1) {
-                    g_settingsSubMenu = (g_settingsSubMenu + 1) % 6;
+                    g_settingsSubMenu = settingsTabStep(g_settingsSubMenu, +1);
                     curSubMenuRows = subMenuCounts[g_settingsSubMenu];
                     settingsCursor = 0;
                 }
@@ -6437,7 +6437,10 @@ int main() {
                 // ------------------------------------------------------------
                 // SUB-MENU 2: HIGHWAYS & SKINS
                 // ------------------------------------------------------------
-                else if (g_settingsSubMenu == 2) {
+                else if (g_settingsSubMenu == 2 || g_settingsSubMenu == 6) {
+                    // Skin de jeu : memes lignes que la fin de l'ancien onglet Pistes (decalees de 4)
+                    const int tabCursor = settingsCursor;
+                    { int settingsCursor = tabCursor + (g_settingsSubMenu == 6 ? 4 : 0);
                     if (settingsCursor == 0) { // 1. Highway Skin
                         if ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) || stickX != 0) {
                             int delta = ((pressed & ORBIS_PAD_BUTTON_LEFT) || stickX < 0) ? (numHighways() - 1) : 1;
@@ -6508,6 +6511,7 @@ int main() {
                                 snprintf(scanBannerText, sizeof(scanBannerText), "No theme found in /data/GH/themes");
                             }
                         }
+                    }
                     }
                 }
                 // ------------------------------------------------------------
@@ -6816,7 +6820,9 @@ int main() {
                         }
                     }
                     // TAB 2: HIGHWAYS & SKINS
-                    else if (g_settingsSubMenu == 2 && r < 6 + TE_COUNT) {
+                    else if ((g_settingsSubMenu == 2 && r < 4) || (g_settingsSubMenu == 6 && r < 2 + TE_COUNT)) {
+                        const int tabRow = r;
+                        { int r = tabRow + (g_settingsSubMenu == 6 ? 4 : 0);
                         const char* hwyLabels[5] = {
                             "1. Fretboard Highway Skin (21 Custom Skins)",
                             "2. Auto-Randomize Highway Every Song",
@@ -6861,6 +6867,7 @@ int main() {
                             if (v.empty()) v = hdTr("Studio (built-in)");
                             std::string val = "< " + v + " >";
                             drawTextHDRight(fb, 1334, textY, val.c_str(), g_themeTrimSecondary, false, 560);
+                        }
                         }
                     }
                     // TAB 3: AUDIO & CALIBRATION
