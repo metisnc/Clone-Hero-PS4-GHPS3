@@ -43,12 +43,6 @@ Le premier commit de ce dépôt est l'import de ce code sans modification.
 | 5 | `0x80` → `0xff` | Whammy (repos → enfoncé à fond) |
 | 19–20 | 10 bits LE, environ 400–540 | Accéléromètre = tilt (calibrage à faire dans le jeu) |
 
-## Note d'installation
-
-Installé via un store homebrew, le jeu fait planter l'interface système (CE-36329-3 :
-`SceShellUI` reçoit un utilisateur anonyme `-1`). Installé en `.pkg` depuis le PC
-(GoldHEN Package Installer), aucun problème.
-
 ## Compilation
 
 Linux ou WSL2 + [OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain), puis `./build_pkg.sh`

@@ -61,8 +61,7 @@ Les deux versions sont figées par leur tag ; `main` suit la dernière. Le `.pkg
 ## Installation
 
 1. Télécharger le `.pkg` dans les [releases](../../releases) (ou le compiler, voir [Compilation](#compilation)).
-2. L'installer **depuis le PC** avec le *Package Installer* de GoldHEN.
-   Installé via un store homebrew, le jeu peut planter au lancement (erreur **CE-36329-3**).
+2. L'installer avec le *Package Installer* de GoldHEN.
 3. Pour mettre à jour : désinstaller l'ancienne version puis installer la nouvelle. Les morceaux, fonds et réglages de `/data/GH/` sont conservés.
 4. Au premier lancement, faire le **calibrage guidé** dans Réglages → Audio.
 

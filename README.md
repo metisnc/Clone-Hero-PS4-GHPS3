@@ -61,8 +61,7 @@ Both versions are frozen by their tag; `main` follows the latest one. The `.pkg`
 ## Installation
 
 1. Download the `.pkg` from the [releases](../../releases) (or build it, see [Building](#building)).
-2. Install it **from a PC** with GoldHEN's *Package Installer*.
-   Installed through a homebrew store, the game can crash on launch (error **CE-36329-3**).
+2. Install it with GoldHEN's *Package Installer*.
 3. To update: uninstall the previous version, then install the new one. Songs, backgrounds and settings in `/data/GH/` are kept.
 4. On first launch, run the **guided calibration** in Settings → Audio.
 
