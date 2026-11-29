@@ -752,6 +752,15 @@ static const TrEntry g_trFr[] = {
     { "[SPACE 60FPS] %s (%ds)", "[ESPACE 60 IPS] %s (%d s)" },
     { "[USER] %s", "[PERSO] %s" },
     { "Choose a wallpaper, then press X to download it.", "Choisis un fond, puis appuie sur X pour le télécharger." },
+    // ---------------------------------------------------------------- 2.5 : visionneuse et liste des fonds
+    { "Background video %d / %d", "Vidéo de fond %d / %d" },
+    { "Delete this video?", "Supprimer cette vidéo ?" },
+    { "The file will be removed from the PS4.", "Le fichier sera supprimé de la PS4." },
+    { "Video", "Vidéo" },
+    { "Background video", "Vidéo de fond" },
+    { "%d videos", "%d vidéos" },
+    { "Random", "Au hasard" },
+    { "Built-in", "Intégrée" },
 };
 
 #endif // LANG_FR_H

@@ -6562,39 +6562,35 @@ int main() {
                 size_t slash = curVidPath.find_last_of("/\\");
                 std::string fname = (slash != std::string::npos) ? curVidPath.substr(slash + 1) : curVidPath;
 
-                // Minimal Top Floating Glass Pill (Video Name & Index)
-                rectAlpha(fb, 360, 24, 1200, 74, C(6, 12, 24), 195);
-                borderRect(fb, 360, 24, 1200, 74, 2, C(10, 18, 36), g_themeTrimPrimary);
-                char topVBuf[200];
-                snprintf(topVBuf, sizeof(topVBuf), "BACKGROUND VIDEO [%d / %d]:  %s",
-                         g_videoViewerIdx + 1, (int)allAvailableVideos.size(), fname.c_str());
-                drawTextHDCentered(fb, W / 2, 46, topVBuf, C(255, 255, 255), false, 1150);
-
+                // Interface Studio : nom de la video en haut, aides en bas, confirmation en fenetre
+                {
+                    char idxBuf[64];
+                    snprintf(idxBuf, sizeof(idxBuf), "Background video %d / %d", g_videoViewerIdx + 1, (int)allAvailableVideos.size());
+                    int tw = std::min(1300, std::max(uiTextWidth(idxBuf, UIF_SMALL), uiTextWidth(fname.c_str(), UIF_BODY_B)) + 80);
+                    uiRoundRect(fb, W / 2 - tw / 2, 32, tw, 96, 20, UI_BG0, 215);
+                    uiText(fb, W / 2, 46, idxBuf, UI_TEXT3, UIF_SMALL, UI_ALIGN_CENTER);
+                    uiTextRaw(fb, W / 2, 78, fname.c_str(), UI_TEXT, UIF_BODY_B, UI_ALIGN_CENTER, tw - 60);
+                }
                 if (g_videoViewerConfirmDelete) {
-                    rectAlpha(fb, 400, 360, 1120, 260, C(36, 10, 18), 235);
-                    borderRect(fb, 400, 360, 1120, 260, 3, C(248, 113, 113), C(255, 255, 255));
-                    drawTextHDCentered(fb, W / 2, 388, "PERMANENTLY DELETE THIS VIDEO FILE FROM PS4 STORAGE?", C(248, 113, 113), true, 1080);
-                    drawTextHDCentered(fb, W / 2, 436, fname.c_str(), C(253, 224, 71), false, 1080);
-                    drawTextHDCentered(fb, W / 2, 474, "This will delete the file from /data/ or USB storage.", C(226, 232, 240), false, 1080);
-
-                    drawSlantedButton(fb, 490, 530, 420, 54, 0.14f, C(220, 38, 38), C(255, 255, 255), 3);
-                    drawTextHDCentered(fb, 700, 544, "[X] CONFIRM DELETE MP4", C(255, 255, 255), false, 390);
-
-                    drawSlantedButton(fb, 1010, 530, 420, 54, 0.14f, C(15, 25, 44), g_themeTrimPrimary, 2);
-                    drawTextHDCentered(fb, 1220, 544, "[O] KEEP VIDEO FILE", C(226, 232, 240), false, 390);
+                    int mx, my;
+                    const int mw = 900, mh = 330;
+                    uiModal(fb, mw, mh, &mx, &my);
+                    uiText(fb, W / 2, my + 40, "Delete this video?", UI_TEXT, UIF_HEADING, UI_ALIGN_CENTER);
+                    uiTextRaw(fb, W / 2, my + 104, fname.c_str(), UI_TEXT2, UIF_BODY, UI_ALIGN_CENTER, mw - 80);
+                    uiText(fb, W / 2, my + 150, "The file will be removed from the PS4.", UI_TEXT3, UIF_SMALL, UI_ALIGN_CENTER);
+                    uiButton(fb, mx + 48, my + mh - 110, (mw - 120) / 2, 64, "Delete", true, true);
+                    uiButton(fb, mx + 72 + (mw - 120) / 2, my + mh - 110, (mw - 120) / 2, 64, "Keep", false);
+                    static const UiHint dh[] = { {'X', "Delete"}, {'O', "Keep"} };
+                    uiHintBar(fb, mx + 48, my + mh + 24, dh, 2);
                 } else {
-                    // Minimal Bottom Floating Control Bar
-                    rectAlpha(fb, 240, H - 86, 1440, 60, C(6, 12, 24), 195);
-                    borderRect(fb, 240, H - 86, 1440, 60, 2, C(10, 18, 36), g_themeTrimSecondary);
-                    drawTextHDCentered(fb, W / 2, H - 69,
-                                       "[LEFT / RIGHT / L1 / R1] CHANGE VIDEO   •   [X] SET ACTIVE   •   [SQUARE] DELETE MP4   •   [O] EXIT",
-                                       C(255, 255, 255), false, 1400);
+                    static const UiHint vh[] = { {'L', "Video"}, {'X', "Use as background"}, {'S', "Delete"}, {'O', "Back"} };
+                    uiRoundRect(fb, 80, H - 104, 1100, 72, 20, UI_BG0, 215);
+                    uiHintBar(fb, 112, H - 88, vh, 4);
                 }
 
                 if (scanBannerTimer > 0) {
                     scanBannerTimer--;
-                    borderRect(fb, 460, H - 154, 1000, 52, 2, C(6, 42, 28), C(52, 211, 153));
-                    drawTextHDCentered(fb, 960, H - 142, scanBannerText, C(167, 243, 208), false, 960);
+                    uiToast(fb, scanBannerText, H - 190);
                 }
 
                 flip();
@@ -6912,50 +6908,29 @@ int main() {
                 }
             }
 
-            // Interactive Background MP4 Dropdown Modal Overlay (when g_bgDropdownOpen is true)
+            // Liste deroulante des fonds video (Interface Studio)
             if (g_bgDropdownOpen) {
-                rectAlpha(fb, 0, 0, W, H, C(3, 8, 18), 205);
-                const int ddw = 1040, ddh = 760;
-                const int ddx = (W - ddw) / 2, ddy = (H - ddh) / 2;
-                borderRect(fb, ddx, ddy, ddw, ddh, 3, lerpCol(g_themeBgSecondary, C(10, 18, 32), 110), g_themeTrimPrimary);
-                hline(fb, ddx + 6, ddx + ddw - 6, ddy + 6, 2, g_themeTrimSecondary);
-
-                drawTextHDCentered(fb, W / 2, ddy + 20, "SELECT 1080P BACKGROUND VIDEO", C(255, 255, 255), true);
-                char subHdr[160];
-                snprintf(subHdr, sizeof(subHdr), "POOL: %s   •   20 BUILT-IN SPACE MP4S (45-60S) + %d USER MP4S",
-                         g_bgPoolModeNames[g_bgPoolMode], (int)g_userBgMp4Paths.size());
-                drawTextHDCentered(fb, W / 2, ddy + 72, subHdr, g_themeTrimPrimary, false, ddw - 60);
-
-                const int visRows = 10;
-                int startIdx = g_bgDropdownCursor - 4;
-                if (startIdx + visRows > totalBgDropdownItems) startIdx = totalBgDropdownItems - visRows;
-                if (startIdx < 0) startIdx = 0;
-
+                int mx, my;
+                const int mw = 1100, mh = 820;
+                uiModal(fb, mw, mh, &mx, &my);
+                uiText(fb, mx + 48, my + 36, "Background video", UI_TEXT, UIF_HEADING);
+                char subHdr[96];
+                snprintf(subHdr, sizeof(subHdr), "%d videos", std::max(0, totalBgDropdownItems - 1));
+                uiText(fb, mx + mw - 48, my + 48, subHdr, UI_TEXT3, UIF_SMALL, UI_ALIGN_RIGHT);
+                const int visRows = 10, rowH = 60;
+                int startIdx = std::clamp(g_bgDropdownCursor - 4, 0, std::max(0, totalBgDropdownItems - visRows));
                 for (int vis = 0; vis < visRows && (startIdx + vis) < totalBgDropdownItems; vis++) {
                     int idx = startIdx + vis;
-                    int ry = ddy + 116 + vis * 56;
+                    int ry = my + 112 + vis * rowH;
                     bool isCur = (idx == g_bgDropdownCursor);
                     bool isAct = (idx == g_selectedBgDropdownIdx);
-
-                    uint32_t rFill = isCur ? lerpCol(g_themeBgPrimary, C(20, 48, 92), 135) : C(13, 22, 38);
-                    uint32_t rBrd  = isCur ? C(253, 224, 71) : (isAct ? C(52, 211, 153) : C(32, 50, 76));
-                    borderRect(fb, ddx + 36, ry, ddw - 72, 48, isCur ? 2 : 1, rFill, rBrd);
-
+                    const char* tag = isAct ? "Active" : (idx == 0 ? "Random" : (idx <= NUM_SPACE_BACKGROUNDS ? "Built-in" : "Installed"));
                     std::string itemLabel = getBackgroundDropdownLabel(idx);
-                    drawTextHD(fb, ddx + 58, ry + 10, itemLabel.c_str(),
-                               isCur ? C(255, 255, 255) : (idx == 0 ? C(253, 224, 71) : C(210, 224, 242)), false, ddw - 260);
-
-                    const char* rightTag = isAct ? "ACTIVE" : (idx == 0 ? "AUTO" : (idx <= NUM_SPACE_BACKGROUNDS ? "SPACE 1080P" : "USER MP4"));
-                    uint32_t tagCol = isAct ? C(52, 211, 153) : (idx <= NUM_SPACE_BACKGROUNDS ? g_themeTrimPrimary : g_themeTrimSecondary);
-                    drawTextHDRight(fb, ddx + ddw - 56, ry + 10, rightTag, tagCol, false);
+                    uiOptionRow(fb, mx + 32, ry, mw - 64, rowH - 8, itemLabel.c_str(), tag, isCur, false, isAct ? UI_OK : 0);
                 }
-
-                drawTextHDCentered(fb, W / 2, ddy + ddh - 48,
-                                   "[UP/DOWN] SCROLL   [X] SELECT & PREVIEW   [SQUARE] RANDOMIZE   [O] CLOSE DROPDOWN",
-                                   g_themeTrimSecondary, false, ddw - 60);
-            }
-
-            {
+                static const UiHint dh[] = { {'U', "Row"}, {'X', "Select"}, {'S', "Random"}, {'O', "Close"} };
+                uiHintBar(fb, mx + 48, my + mh - 70, dh, 4);
+            } else {
                 static const UiHint hints[] = { {'L', "Tab"}, {'U', "Row"}, {'H', "Adjust"}, {'X', "Select"}, {'S', "Video viewer"}, {'O', "Back"} };
                 uiHintBar(fb, 80, H - 80, hints, 6);
             }
