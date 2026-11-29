@@ -3216,8 +3216,8 @@ static void drawCloneHeroGemProcedural(uint32_t* fb, float cx, float cy, float r
             uint32_t outCol;
             int alpha = 255;
 
-            float capInner = isHopo ? 0.64f : 0.50f;
-            float blackCollarOuter = isHopo ? 0.74f : 0.62f;
+            float capInner = isHopo ? 0.72f : 0.50f;
+            float blackCollarOuter = isHopo ? 0.78f : 0.62f;
 
             if (capR <= capInner) {
                 float normCap = capR / capInner;
@@ -3228,7 +3228,14 @@ static void drawCloneHeroGemProcedural(uint32_t* fb, float cx, float cy, float r
                     uint32_t spCrown = lerpCol(C(186, 248, 255), C(255, 255, 255), (int)(std::clamp(z * 1.25f, 0.0f, 1.0f) * 255.0f));
                     outCol = spCrown;
                 } else if (isHopo) {
-                    outCol = lerpCol(C(240, 250, 255), C(255, 255, 255), (int)(std::clamp(z * 1.3f, 0.0f, 1.0f) * 255.0f));
+                    // HOPO : centre de la couleur de la frette dans un epais anneau blanc (bien distinct d'une note a gratter)
+                    if (normCap < 0.50f) {
+                        outCol = lerpCol(bodyCol, brightBody, (int)(std::clamp(z * 1.1f, 0.0f, 1.0f) * 200.0f));
+                    } else if (normCap < 0.58f) {
+                        outCol = lerpCol(bodyCol, C(255, 255, 255), (int)((normCap - 0.50f) / 0.08f * 255.0f));
+                    } else {
+                        outCol = lerpCol(C(232, 240, 250), C(255, 255, 255), (int)(z * 255.0f));
+                    }
                 } else {
                     uint32_t topWhite = lerpCol(C(220, 228, 242), C(255, 255, 255), (int)(z * 255.0f));
                     if (normCap > 0.80f) {
@@ -3237,9 +3244,9 @@ static void drawCloneHeroGemProcedural(uint32_t* fb, float cx, float cy, float r
                     outCol = topWhite;
                 }
             } else if (capR <= blackCollarOuter && domeR <= 0.90f) {
-                if (isHopo && !isMissed) {
+                if (isHopo && !isMissed && isStarPower) {
                     float glowT = 1.0f - (capR - capInner) / (blackCollarOuter - capInner);
-                    outCol = lerpCol(C(20, 28, 42), isStarPower ? C(125, 211, 252) : C(255, 255, 255), (int)(glowT * 220.0f));
+                    outCol = lerpCol(C(20, 28, 42), C(125, 211, 252), (int)(glowT * 220.0f));
                 } else {
                     outCol = C(8, 10, 16);
                 }
