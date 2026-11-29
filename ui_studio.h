@@ -115,6 +115,187 @@ static void uiHintBar(uint32_t* fb, int x, int y, const UiHint* hints, int count
     }
 }
 
+// ---------------------------------------------------------------- Valeurs de reglage
+// Les valeurs arrivent sous l'ancienne forme texte : "< VALEUR >" (choix gauche / droite) ou
+// "[PRESS X TO ...]" (action). Elles sont converties en vrais controles : valeur entre 2 fleches fines
+// (sur la ligne selectionnee), ou bouton avec l'icone X ; les anciennes valeurs en majuscules sont
+// reecrites en clair et traduites.
+struct UiValue {
+    int kind = 0;          // 0 texte, 1 choix (fleches), 2 action (bouton X)
+    std::string text;      // valeur ou libelle du bouton
+    std::string counter;   // "3/21" pour les listes, affiche discretement a gauche
+    std::string note;      // texte discret devant un bouton ("Calibre")
+};
+
+struct UiValueAlias { const char* en; const char* niceEn; const char* niceFr; };
+static const UiValueAlias g_uiValueAliases[] = {
+    { "ON", "On", "Activé" },
+    { "OFF", "Off", "Désactivé" },
+    { "ON (RANDOM PER SONG)", "Random each song", "Au hasard à chaque morceau" },
+    { "OFF (KEEP SELECTED)", "Keep the selected one", "Garder celle choisie" },
+    { "ON (SONG MP4 OVERRIDES DEFAULT)", "Song video first", "Vidéo du morceau en priorité" },
+    { "OFF (ALWAYS USE SELECTED BG)", "Always the selected one", "Toujours celle choisie" },
+    { "ON (1080P LIVE VIDEO)", "Animated video", "Vidéo animée" },
+    { "OFF (STATIC GRADIENT)", "Still background", "Fond fixe" },
+    { "ON (GUITAR HERO FLUBS)", "On", "Activé" },
+    { "OFF (SILENT MISS)", "Off", "Désactivé" },
+    { "ON (HIGH FIDELITY APPLAUSE)", "On", "Activé" },
+    { "OFF (MANUAL PLAY)", "Off", "Désactivé" },
+    { "BOT AUTOPLAY ON", "On", "Activé" },
+    { "ALL-TAPS ON", "Tap (all notes)", "Tap (toutes les notes)" },
+    { "STANDARD STRUM & HOPO", "Strum & HOPO", "Grattage et HOPO" },
+    { "APP-TILE GRID (NETFLIX / STREMIO)", "Tile grid", "Grille de vignettes" },
+    { "CLASSIC WHEEL LIST", "List", "Liste" },
+    { "FULL SONG", "Full song", "Morceau entier" },
+    { "R2 TRIGGER / TOUCHPAD", "R2 / touchpad", "R2 / pavé tactile" },
+    { "SOLID ASPHALT (100%)", "Opaque", "Opaque" },
+    { "TRANSLUCENT GLASS (80%)", "Translucent (80 %)", "Transparente (80 %)" },
+    { "SHOWN", "Shown", "Affichées" },
+    { "HIDDEN", "Hidden", "Masquées" },
+};
+// Actions : libelle court du bouton, et note discrete eventuelle
+struct UiActionAlias { const char* en; const char* btnEn; const char* btnFr; const char* noteEn; const char* noteFr; };
+static const UiActionAlias g_uiActionAliases[] = {
+    { "PRESS X TO RESTORE DEFAULT", "Restore", "Restaurer", "", "" },
+    { "PRESS X TO OPEN VIEWER", "Open", "Ouvrir", "", "" },
+    { "PRESS X TO RESCAN MP4S", "Refresh", "Actualiser", "", "" },
+    { "PRESS X TO AUDITION FLUB SFX", "Listen", "Écouter", "", "" },
+    { "PRESS X TO RESCAN STORAGE", "Refresh", "Actualiser", "", "" },
+    { "PRESS X TO START", "Start", "Commencer", "", "" },
+    { "AUTO - PRESS X TO CALIBRATE", "Calibrate", "Calibrer", "Automatic", "Automatique" },
+    { "CALIBRATED - PRESS X TO REDO", "Redo", "Refaire", "Calibrated", "Calibré" },
+    { "NO USB GUITAR", "", "", "No USB guitar", "Pas de guitare USB" },
+};
+
+static UiValue uiParseValue(const char* raw) {
+    UiValue v;
+    if (!raw) return v;
+    std::string s(raw);
+    const bool fr = (g_language == LANG_FR);
+    if (s.size() >= 4 && s.compare(0, 2, "< ") == 0) {
+        size_t end = s.find(" >", 2);
+        if (end != std::string::npos) {
+            v.kind = 1;
+            std::string inner = s.substr(2, end - 2);
+            bool found = false;
+            for (const auto& a : g_uiValueAliases) {
+                if (inner == a.en) { v.text = fr ? a.niceFr : a.niceEn; found = true; break; }
+            }
+            if (!found) {
+                // Traduction de la forme complete (motifs "< TEINTE : %d° >" etc.), puis on retire les chevrons
+                std::string t = hdTr(("< " + inner + " >").c_str());
+                if (t.size() >= 4 && t.compare(0, 2, "< ") == 0 && t.compare(t.size() - 2, 2, " >") == 0) inner = t.substr(2, t.size() - 4);
+                v.text = inner;
+            }
+            // Valeur entierement en majuscules (sans accent) : en minuscules avec majuscule initiale,
+            // en gardant les sigles courts (USB, MP4...) et les mots contenant des chiffres
+            {
+                bool hasLower = false, ascii = true;
+                for (unsigned char c : v.text) { if (c >= 'a' && c <= 'z') hasLower = true; if (c >= 128) ascii = false; }
+                if (!hasLower && ascii) {
+                    std::string out; size_t i = 0;
+                    while (i < v.text.size()) {
+                        size_t j = i;
+                        while (j < v.text.size() && v.text[j] != ' ') j++;
+                        std::string word = v.text.substr(i, j - i);
+                        bool letters = word.size() >= 4;
+                        for (char c : word) if (!(c >= 'A' && c <= 'Z')) letters = false;
+                        if (letters) for (size_t k = 1; k < word.size(); k++) word[k] = (char)(word[k] - 'A' + 'a');
+                        out += word;
+                        if (j < v.text.size()) out += ' ';
+                        i = j + 1;
+                    }
+                    v.text = out;
+                }
+            }
+            // Compteur en tete : "[3/21] Nom" -> compteur "3/21", texte "Nom"
+            if (!v.text.empty() && v.text[0] == '[') {
+                size_t cb = v.text.find(']');
+                if (cb != std::string::npos) {
+                    v.counter = v.text.substr(1, cb - 1);
+                    v.text = v.text.substr(cb + 1);
+                    while (!v.text.empty() && v.text[0] == ' ') v.text.erase(0, 1);
+                }
+            }
+            return v;
+        }
+    }
+    if (s.size() >= 3 && s.front() == '[' && s.back() == ']') {
+        std::string inner = s.substr(1, s.size() - 2);
+        for (const auto& a : g_uiActionAliases) {
+            if (inner == a.en) {
+                v.kind = a.btnEn[0] ? 2 : 0;
+                v.text = a.btnEn[0] ? (fr ? a.btnFr : a.btnEn) : (fr ? a.noteFr : a.noteEn);
+                if (a.btnEn[0]) v.note = fr ? a.noteFr : a.noteEn;
+                return v;
+            }
+        }
+        std::string t = hdTr(raw);
+        if (t.size() >= 2 && t.front() == '[' && t.back() == ']') t = t.substr(1, t.size() - 2);
+        v.text = t;
+        return v;
+    }
+    v.text = hdTr(raw);
+    return v;
+}
+
+// Petite fleche fine (dir -1 = gauche, +1 = droite), centree sur (cx, cy)
+static void uiChevron(uint32_t* fb, int cx, int cy, int dir, uint32_t col) {
+    int px[3] = { cx - 3 * dir, cx + 4 * dir, cx - 3 * dir };
+    int py[3] = { cy - 8, cy, cy + 8 };
+    for (int sgm = 0; sgm < 2; sgm++)
+        for (int k = 0; k <= 12; k++)
+            uiDot(fb, px[sgm] + (px[sgm + 1] - px[sgm]) * k / 12, py[sgm] + (py[sgm + 1] - py[sgm]) * k / 12, 2, col);
+}
+
+// Dessine une valeur alignee a droite sur rightX, centree verticalement sur cy ; renvoie sa largeur
+static int uiDrawValue(uint32_t* fb, int rightX, int cy, const UiValue& v, bool sel, int maxW, bool draw = true) {
+    const int font = sel ? UIF_BODY_B : UIF_BODY;
+    const int ty = cy - uiLineHeight(font) / 2;
+    if (v.kind == 2) {
+        // Bouton : icone X + libelle court ; note discrete a gauche
+        int lw = uiTextWidth(v.text.c_str(), UIF_SMALL_B);
+        int bw = 30 + 10 + lw + 32, bh = 42;
+        int bx = rightX - bw;
+        if (draw) {
+            uiRoundRect(fb, bx, cy - bh / 2, bw, bh, 12, sel ? uiAccent() : UI_SURF_HI);
+            uiDrawKey(fb, bx + 12, cy, 'X');
+            uiTextRaw(fb, bx + 12 + 30 + 10, cy - uiLineHeight(UIF_SMALL_B) / 2, v.text.c_str(), sel ? UI_BG0 : UI_TEXT, UIF_SMALL_B);
+        }
+        int w = bw;
+        if (!v.note.empty()) {
+            int nw = uiTextWidth(v.note.c_str(), UIF_SMALL);
+            if (draw) uiTextRaw(fb, bx - 16, cy - uiLineHeight(UIF_SMALL) / 2, v.note.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_RIGHT);
+            w += 16 + nw;
+        }
+        return w;
+    }
+    if (v.kind == 1) {
+        // Valeur entre 2 fleches (les fleches n'apparaissent que sur la ligne selectionnee)
+        const int arrowW = 22;
+        int textRight = rightX - arrowW - 4;
+        int tw = std::min(uiTextWidth(v.text.c_str(), font), std::max(40, maxW - 2 * arrowW - 60));
+        int textLeft = textRight - tw;
+        if (draw) {
+            uiTextRaw(fb, textRight, ty, v.text.c_str(), sel ? UI_TEXT : UI_TEXT2, font, UI_ALIGN_RIGHT, tw + 2);
+            if (sel) {
+                uiChevron(fb, rightX - arrowW / 2, cy, +1, uiAccent());
+                uiChevron(fb, textLeft - arrowW / 2 - 4, cy, -1, uiAccent());
+            }
+        }
+        int w = (textRight - textLeft) + 2 * arrowW + 8;
+        if (!v.counter.empty()) {
+            int cw = uiTextWidth(v.counter.c_str(), UIF_SMALL);
+            if (draw) uiTextRaw(fb, textLeft - arrowW - 12, cy - uiLineHeight(UIF_SMALL) / 2, v.counter.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_RIGHT);
+            w += cw + 12;
+        }
+        return w;
+    }
+    int tw = std::min(uiTextWidth(v.text.c_str(), font), maxW);
+    if (draw) uiTextRaw(fb, rightX, ty, v.text.c_str(), sel ? UI_TEXT : UI_TEXT2, font, UI_ALIGN_RIGHT, maxW);
+    return tw;
+}
+
 // Etat de la guitare USB (pastille + texte), aligne a droite sur rightX
 static void uiGuitarStatus(uint32_t* fb, int rightX, int y) {
     bool on = g_ghConnected.load();
@@ -532,10 +713,15 @@ static void uiOptionRow(uint32_t* fb, int x, int y, int w, int h, const char* la
     }
     const uint32_t red = 0xFFEF5350u;
     int ty = y + (h - uiLineHeight(UIF_BODY)) / 2;
-    int valueW = value && *value ? std::min(uiTextWidth(value, UIF_BODY) + 10, w / 2) : 0;
+    UiValue v;
+    int valueW = 0;
+    if (value && *value) {
+        v = uiParseValue(value);
+        valueW = std::min(uiDrawValue(fb, x + w - 20, y + h / 2, v, sel, w / 2, false) + 10, w / 2);
+    }
     uiText(fb, x + 26, ty, label, danger ? red : (sel ? UI_TEXT : UI_TEXT2), sel ? UIF_BODY_B : UIF_BODY,
            UI_ALIGN_LEFT, w - 60 - valueW);
-    if (valueW) uiText(fb, x + w - 24, ty, value, sel ? uiAccent() : UI_TEXT3, UIF_BODY, UI_ALIGN_RIGHT, w / 2);
+    if (valueW) uiDrawValue(fb, x + w - 20, y + h / 2, v, sel, w / 2);
 }
 
 // Bouton horizontal (ecran de resultats, confirmations)
@@ -814,8 +1000,7 @@ static void uiSettingsLabel(uint32_t* fb, int x, int textY, const char* s, bool 
 
 // Valeur de reglage, alignee a droite
 static void uiSettingsValue(uint32_t* fb, int rightX, int textY, const char* s, bool sel) {
-    uiText(fb, rightX, textY + 14 - uiLineHeight(UIF_BODY) / 2, s, sel ? uiAccent() : UI_TEXT3, UIF_BODY,
-           UI_ALIGN_RIGHT, 560);
+    uiDrawValue(fb, rightX, textY + 14, uiParseValue(s), sel, 560);
 }
 
 // Onglet Guide : cartes, barres d'accent et textes
