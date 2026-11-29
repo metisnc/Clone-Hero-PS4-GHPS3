@@ -775,12 +775,13 @@ static const TrEntry g_trFr[] = {
     { "Rails, strings and beat lines", "Rails, cordes et mesures" },
     { "Rock meter", "Jauge de rock" },
     { "Multiplier", "Multiplicateur" },
-    { "Hit flames", "Flammes" },
+    { "Hit effect", "Effet de note touchée" },
+    { "flames", "flammes" },
     { "Sustain tails", "Traînées des notes tenues" },
     { "Lit fret button on hit", "Bouton allumé après une note réussie" },
     { "glow", "lueur" },
     { "None", "Aucune" },
-    { "Studio (none)", "Studio (aucune)" },
+    { "Studio (none)", "Studio (aucun)" },
     { "Studio flames", "Flammes Studio" },
 };
 

@@ -6803,6 +6803,7 @@ int main() {
                                 if (r - 5 == TE_FLAMES && v.empty()) v = hdTr("Studio (none)");
                                 else if (v == THEME_FLAMES_STUDIO) v = hdTr("Studio flames");
                                 else if (v.find("#glow") != std::string::npos) v = themeSelBase(v) + " (" + hdTr("glow") + ")";
+                                else if (r - 5 == TE_FLAMES) v = v + " (" + hdTr("flames") + ")";
                             }
                             if (v.empty()) v = hdTr("Studio (built-in)");
                             std::string val = "< " + v + " >";

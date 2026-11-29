@@ -30,7 +30,7 @@ static const char* NOTE_THEMES_DIR = "/data/GH/themes";
 enum ThemeElem { TE_NOTES, TE_FRETS, TE_TRACK, TE_ROCK, TE_SP, TE_MULT, TE_FLAMES, TE_TAILS, TE_COUNT };
 static const char* g_themeElemKeys[TE_COUNT]  = { "notes", "frets", "track", "rock", "sp", "mult", "flames", "tails" };
 static const char* g_themeElemLabels[TE_COUNT] = { "Notes", "Fret buttons", "Rails, strings and beat lines",
-                                                   "Rock meter", "Star Power", "Multiplier", "Hit flames",
+                                                   "Rock meter", "Star Power", "Multiplier", "Hit effect",
                                                    "Sustain tails" };
 
 // ---------------------------------------------------------------- Planches
