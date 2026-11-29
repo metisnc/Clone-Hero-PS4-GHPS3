@@ -1601,7 +1601,8 @@ static void* bridgeDownloadThreadFunc(void* arg) {
     heapBuf.clear();
     heapBuf.shrink_to_fit();
 
-    if (totalBytes < 64) {
+    // Telechargement coupe (delai depasse) : la taille annoncee par le serveur n est pas atteinte
+    if (totalBytes < 64 || (expectedLen > 0 && totalBytes < expectedLen)) {
         unlink(tmpSng.c_str());
         pthread_mutex_lock(&g_bridgeMutex);
         snprintf(g_bridgeStatusBanner, sizeof(g_bridgeStatusBanner),

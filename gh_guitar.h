@@ -22,6 +22,7 @@
 #include <string.h>
 #include <pthread.h>
 #include <atomic>
+#include <algorithm>
 #include <orbis/libkernel.h>
 #include <orbis/_types/libusb.h>
 
@@ -135,6 +136,12 @@ static void ghGuitarLoadConfig() {
         }
     }
     fclose(f);
+    // Valeurs du fichier bornees : un index negatif lisait hors du rapport, un seuil <= 0 rendait
+    // la guitare "toujours inclinee".
+    g_ghCfg.hatByte = std::clamp(g_ghCfg.hatByte, 0, 63);
+    g_ghCfg.whammyByte = std::clamp(g_ghCfg.whammyByte, 0, 63);
+    g_ghCfg.tiltByteLo = std::clamp(g_ghCfg.tiltByteLo, 0, 62);
+    g_ghCfg.tiltThreshold = std::clamp(g_ghCfg.tiltThreshold, 5, 500);
 }
 
 // ------------------------------------------------------------------ libSceUsbd
@@ -306,8 +313,7 @@ static void* ghGuitarThread(void*) {
     return nullptr;
 }
 
-static void ghGuitarStart() {
-    ghGuitarLoadConfig();
+static void ghGuitarStart() { // ghGuitarLoadConfig() est appele avant loadUserSettings()
     pthread_t th;
     pthread_create(&th, NULL, ghGuitarThread, NULL);
 }

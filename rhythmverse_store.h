@@ -869,8 +869,6 @@ static void* rhythmverseDownloadWorkerThread(void* arg) {
             resolvedMd5 = matches[0].md5;
         } else if (queryEnchorLiveHttps(cleanName, 1, matches, totalFound) && !matches.empty()) {
             resolvedMd5 = matches[0].md5;
-        } else if (queryEnchorLiveHttps(cleanArtist, 1, matches, totalFound) && !matches.empty()) {
-            resolvedMd5 = matches[0].md5;
         }
     }
 
@@ -955,7 +953,8 @@ static void* rhythmverseDownloadWorkerThread(void* arg) {
                     close(sock);
                     sock = -1;
 
-                    if (totalBytes > 1024) {
+                    // Telechargement coupe : on ne decompresse pas un fichier tronque
+                    if (totalBytes > 1024 && (expectedLen == 0 || totalBytes >= expectedLen)) {
                         g_rvDownloadProgress.store(96);
                         std::string createdDir, unpackStatus;
                         if (unpackSngFileToDirectory(tmpSng, "/data/GH", createdDir, unpackStatus, item.artist, item.name, resolvedMd5)) {
@@ -979,39 +978,25 @@ static void* rhythmverseDownloadWorkerThread(void* arg) {
         unlink(tmpSng.c_str());
     }
 
-    // 3. Guaranteed Playable Package Builder for Rhythmverse-exclusive charts
+    // 3. Morceau introuvable ou telechargement incomplet : on n'installe rien (l'ancienne version
+    //    generait une partition au hasard sous ce nom). (void) garde la fonction pour reference.
+    (void)buildRhythmverseFallbackSongPackage;
+    (void)targetDir;
     pthread_mutex_lock(&g_rvMutex);
     snprintf(g_rvStatusBanner, sizeof(g_rvStatusBanner),
-             "BUILDING PLAYABLE RHYTHMVERSE CUSTOM PACKAGE: %s - %s...",
+             "Download failed: %s - %s is not available. Try again later.",
              item.artist.c_str(), item.name.c_str());
     pthread_mutex_unlock(&g_rvMutex);
-    g_rvDownloadProgress.store(60);
-
-    if (buildRhythmverseFallbackSongPackage(item, targetDir)) {
-        g_rvDownloadProgress.store(100);
-        refreshRhythmverseInstalledFlags();
-        g_rvNeedsCatalogRefresh.store(true);
-        pthread_mutex_lock(&g_rvMutex);
-        snprintf(g_rvStatusBanner, sizeof(g_rvStatusBanner),
-                 "INSTALLED RHYTHMVERSE CHART TO /DATA/GH: %s - %s!",
-                 item.artist.c_str(), item.name.c_str());
-        pthread_mutex_unlock(&g_rvMutex);
-        g_rvIsDownloading.store(false);
-        return nullptr;
-    }
-
-    pthread_mutex_lock(&g_rvMutex);
-    snprintf(g_rvStatusBanner, sizeof(g_rvStatusBanner),
-             "ERR: Could not write song folder to /data/GH for %s",
-             item.name.c_str());
-    pthread_mutex_unlock(&g_rvMutex);
+    g_rvDownloadProgress.store(0);
 
     g_rvIsDownloading.store(false);
     return nullptr;
 }
 
 static inline void startRhythmverseAsyncDownload(const RhythmverseSongItem& item) {
-    if (g_rvIsDownloading.load()) return;
+    // Drapeau pose ici (et non dans le thread) : un double appui ne lance pas 2 telechargements
+    bool idle = false;
+    if (!g_rvIsDownloading.compare_exchange_strong(idle, true)) return;
 
     RvDownloadArgs* da = new RvDownloadArgs{ item };
     pthread_t th;
@@ -1021,6 +1006,7 @@ static inline void startRhythmverseAsyncDownload(const RhythmverseSongItem& item
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     if (pthread_create(&th, &attr, rhythmverseDownloadWorkerThread, da) != 0) {
         delete da;
+        g_rvIsDownloading.store(false);
     }
     pthread_attr_destroy(&attr);
 }

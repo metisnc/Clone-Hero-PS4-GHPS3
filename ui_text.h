@@ -66,9 +66,20 @@ static inline void uiDrawGlyph(uint32_t* fb, int penX, int y, const UIFont& f, c
 
 // Dessine un texte. maxW > 0 : coupe avec "…" si trop long. alpha : 0..256.
 // Renvoie la largeur dessinee.
+static int uiTextImpl(uint32_t* fb, int x, int y, const char* s, uint32_t col, int font, int align, int maxW, int alpha);
+
 static int uiText(uint32_t* fb, int x, int y, const char* s, uint32_t col, int font,
                   int align = UI_ALIGN_LEFT, int maxW = 0, int alpha = 256) {
-    s = hdTr(s);
+    return uiTextImpl(fb, x, y, hdTr(s), col, font, align, maxW, alpha);
+}
+
+// Texte tel quel, sans traduction : contenu des morceaux (titres, artistes, dossiers...)
+static int uiTextRaw(uint32_t* fb, int x, int y, const char* s, uint32_t col, int font,
+                     int align = UI_ALIGN_LEFT, int maxW = 0, int alpha = 256) {
+    return uiTextImpl(fb, x, y, s, col, font, align, maxW, alpha);
+}
+
+static int uiTextImpl(uint32_t* fb, int x, int y, const char* s, uint32_t col, int font, int align, int maxW, int alpha) {
     if (!s || !*s) return 0;
     const UIFont& f = g_uiFonts[font];
     const UIGlyph* ell = uiFindGlyph(f, 0x2026);

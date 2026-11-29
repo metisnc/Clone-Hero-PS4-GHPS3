@@ -5852,6 +5852,7 @@ int main() {
     initCrowdCheerSound();
     g_hdTranslate = trDraw; // interface traduite selon le reglage de langue (lang.h)
     scanUserHighways(); // pistes personnalisees de /data/GH/highways (avant le chargement des reglages)
+    ghGuitarLoadConfig(); // guitar.ini avant settings.ini : le calibrage de l'inclinaison fait dans le jeu l'emporte
     loadUserSettings();
     loadSongPlayStats();
     initStarLookups();
@@ -5924,6 +5925,13 @@ int main() {
         }
         if (state != STATE_PLAYING && g_mlwNeedsBgRefresh.exchange(false)) {
             invalidateBgLists(); // nouveau fond telecharge : listes a reconstruire
+            pthread_mutex_lock(&g_mlwPendingBgMutex);
+            if (!g_mlwPendingBgPath.empty()) {
+                g_selectedBgUserPath = g_mlwPendingBgPath;
+                g_menuBgVideoEnabled = true;
+                g_mlwPendingBgPath.clear();
+            }
+            pthread_mutex_unlock(&g_mlwPendingBgMutex);
             ensureMenuBackdropVideoOpen(true);
         }
 
@@ -7260,7 +7268,7 @@ int main() {
                     int prevRow = g_rvVkRow;
                     g_rvVkRow = (g_rvVkRow + 1) % 5;
                     if (prevRow < 4 && g_rvVkRow == 4) g_rvVkCol = std::clamp(g_rvVkCol / 3, 0, 3);
-                    else if (prevRow == 4 && g_rvVkRow == 4) g_rvVkCol = std::clamp(g_rvVkCol * 3 + 1, 0, 9);
+                    else if (prevRow == 4 && g_rvVkRow < 4) g_rvVkCol = std::clamp(g_rvVkCol * 3 + 1, 0, 9);
                 }
                 if ((pressed & ORBIS_PAD_BUTTON_LEFT) || stickX < 0) {
                     if (g_rvVkRow < 4) g_rvVkCol = (g_rvVkCol - 1 + 10) % 10;
@@ -7690,7 +7698,7 @@ int main() {
                     bool dl = (g_mlwDownloading.load() && g_mlwDownloadingTitle == cur.title);
                     mlwThumb(mx + 16, my + 16, 299, 168, cur);
                     int tx = mx + 340, tw = mw - 340 - 400;
-                    uiText(fb, tx, my + 30, cur.title.c_str(), UI_TEXT, UIF_HEADING, UI_ALIGN_LEFT, tw);
+                    uiTextRaw(fb, tx, my + 30, cur.title.c_str(), UI_TEXT, UIF_HEADING, UI_ALIGN_LEFT, tw);
                     char meta[160];
                     snprintf(meta, sizeof(meta), "%s  \xC2\xB7  %s", cur.category.c_str(),
                              cur.sizeLabel.empty() ? "1080p MP4" : cur.sizeLabel.c_str());
@@ -7733,7 +7741,7 @@ int main() {
                         const int tw2 = 220, th = 124;
                         mlwThumb(cx + 12, cy + (ch - th) / 2, tw2, th, it);
                         int ix = cx + 12 + tw2 + 16, iw = cw - (ix - cx) - 14;
-                        uiText(fb, ix, cy + 16, it.title.c_str(), UI_TEXT, UIF_SMALL_B, UI_ALIGN_LEFT, iw);
+                        uiTextRaw(fb, ix, cy + 16, it.title.c_str(), UI_TEXT, UIF_SMALL_B, UI_ALIGN_LEFT, iw);
                         uiText(fb, ix, cy + 50, it.category.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, iw);
                         bool dl = (g_mlwDownloading.load() && g_mlwDownloadingTitle == it.title);
                         const char* st = dl ? "Downloading..." : it.downloaded
@@ -9110,7 +9118,7 @@ int main() {
             // Interface Studio : section en cours et message de calibrage
             uiRoundRect(fb, 1468, 1012, 424, 48, 14, UI_BG0, 215);
             uiDot(fb, 1492, 1036, 6, uiAccent());
-            uiText(fb, 1510, 1036 - uiLineHeight(UIF_BODY) / 2, secLabel, UI_TEXT, UIF_BODY, UI_ALIGN_LEFT, 362);
+            uiTextRaw(fb, 1510, 1036 - uiLineHeight(UIF_BODY) / 2, secLabel, UI_TEXT, UIF_BODY, UI_ALIGN_LEFT, 362);
 
             if (calibToastTimer > 0) {
                 calibToastTimer--;

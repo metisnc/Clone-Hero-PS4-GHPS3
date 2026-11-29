@@ -256,11 +256,11 @@ static void drawStudioMainMenu(uint32_t* fb, const std::vector<SongEntry>& catal
         uiAlbumArt(fb, artX, artY, s.albumArtPath, s.title);
         const int infoX = artX + ALBUM_BOX_W + 40, infoW = cardX + cardW - 40 - infoX;
         int y = artY;
-        uiText(fb, infoX, y, s.title.c_str(), UI_TEXT, UIF_HEADING, UI_ALIGN_LEFT, infoW);
+        uiTextRaw(fb, infoX, y, s.title.c_str(), UI_TEXT, UIF_HEADING, UI_ALIGN_LEFT, infoW);
         y += uiLineHeight(UIF_HEADING) + 4;
-        uiText(fb, infoX, y, s.artist.c_str(), UI_TEXT2, UIF_BODY, UI_ALIGN_LEFT, infoW);
+        uiTextRaw(fb, infoX, y, s.artist.c_str(), UI_TEXT2, UIF_BODY, UI_ALIGN_LEFT, infoW);
         y += uiLineHeight(UIF_BODY) + 6;
-        uiText(fb, infoX, y, uiSongMeta(s).c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, infoW);
+        uiTextRaw(fb, infoX, y, uiSongMeta(s).c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, infoW);
         y += uiLineHeight(UIF_SMALL) + 26;
         uiRoundRect(fb, infoX, y, infoW, 1, 0, UI_LINE);
         y += 24;
@@ -375,9 +375,9 @@ static void drawStudioSongList(uint32_t* fb, const std::vector<SongEntry>& catal
                 tx += 38;
             }
             const int rightW = 190;
-            uiText(fb, tx, y + 7, s.title.c_str(), isSel ? UI_TEXT : UI_TEXT, UIF_BODY_B, UI_ALIGN_LEFT,
+            uiTextRaw(fb, tx, y + 7, s.title.c_str(), isSel ? UI_TEXT : UI_TEXT, UIF_BODY_B, UI_ALIGN_LEFT,
                    listX + listW - rightW - tx);
-            uiText(fb, tx, y + 39, s.artist.c_str(), isSel ? UI_TEXT2 : UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT,
+            uiTextRaw(fb, tx, y + 39, s.artist.c_str(), isSel ? UI_TEXT2 : UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT,
                    listX + listW - rightW - tx);
             // A droite : etoiles obtenues (ou duree)
             if (s.bestStars > 0) {
@@ -399,13 +399,13 @@ static void drawStudioSongList(uint32_t* fb, const std::vector<SongEntry>& catal
         uiAlbumArt(fb, artX, cardY + pad, s.albumArtPath, s.title);
         int x = cardX + pad, w = cardW - 2 * pad;
         int y = cardY + pad + ALBUM_BOX_H + 26;
-        uiText(fb, x, y, s.title.c_str(), UI_TEXT, UIF_HEADING, UI_ALIGN_LEFT, w);
+        uiTextRaw(fb, x, y, s.title.c_str(), UI_TEXT, UIF_HEADING, UI_ALIGN_LEFT, w);
         y += uiLineHeight(UIF_HEADING) + 2;
-        uiText(fb, x, y, s.artist.c_str(), UI_TEXT2, UIF_BODY, UI_ALIGN_LEFT, w);
+        uiTextRaw(fb, x, y, s.artist.c_str(), UI_TEXT2, UIF_BODY, UI_ALIGN_LEFT, w);
         y += uiLineHeight(UIF_BODY) + 4;
         std::string meta = uiSongMeta(s);
         if (!s.lengthStr.empty()) meta += (meta.empty() ? "" : "  \xC2\xB7  ") + s.lengthStr;
-        uiText(fb, x, y, meta.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, w);
+        uiTextRaw(fb, x, y, meta.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, w);
         y += uiLineHeight(UIF_SMALL) + 22;
         uiSongStats(fb, x, y, w, s);
         uiDifficultyChips(fb, x, cardY + cardH - pad - (2 * 74 + 12), w, s, st.selectedDiff);
@@ -465,8 +465,8 @@ static void drawStudioDifficultyModal(uint32_t* fb, const SongEntry& s, int sele
     const int w = 900, h = 640;
     uiModal(fb, w, h, &x, &y);
     uiText(fb, x + 48, y + 40, "Choose difficulty", UI_TEXT, UIF_HEADING);
-    uiText(fb, x + 48, y + 92, s.title.c_str(), UI_TEXT2, UIF_BODY_B, UI_ALIGN_LEFT, w - 96);
-    uiText(fb, x + 48, y + 128, s.artist.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, w - 96);
+    uiTextRaw(fb, x + 48, y + 92, s.title.c_str(), UI_TEXT2, UIF_BODY_B, UI_ALIGN_LEFT, w - 96);
+    uiTextRaw(fb, x + 48, y + 128, s.artist.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, w - 96);
     static const char* descs[4] = { "3 frets, relaxed speed", "4 frets", "5 frets", "Full chart with chords" };
     for (int d = 0; d < 4; d++) {
         int ry = y + 180 + d * 88;
@@ -504,8 +504,8 @@ static void drawStudioSongOptions(uint32_t* fb, const UiSongOptions& o) {
     uiModal(fb, w, h, &x, &y);
     const SongEntry& s = *o.song;
     uiText(fb, x + 48, y + 40, "Song options", UI_TEXT, UIF_HEADING);
-    uiText(fb, x + 48, y + 92, s.title.c_str(), UI_TEXT2, UIF_BODY_B, UI_ALIGN_LEFT, w - 96);
-    uiText(fb, x + 48, y + 128, s.artist.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, w - 96);
+    uiTextRaw(fb, x + 48, y + 92, s.title.c_str(), UI_TEXT2, UIF_BODY_B, UI_ALIGN_LEFT, w - 96);
+    uiTextRaw(fb, x + 48, y + 128, s.artist.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, w - 96);
     char buf[128];
     if (o.confirmSingle || o.confirmBulk) {
         const uint32_t red = 0xFFEF5350u;
@@ -553,7 +553,7 @@ static void drawStudioPause(uint32_t* fb, const Chart& chart, const Game& g, int
     uiText(fb, x + 48, y + 36, "Paused", UI_TEXT, UIF_HEADING);
     char buf[256];
     snprintf(buf, sizeof(buf), "%s  \xC2\xB7  %s", chart.title.c_str(), chart.artist.c_str());
-    uiText(fb, x + 48, y + 88, buf, UI_TEXT2, UIF_BODY, UI_ALIGN_LEFT, w - 420);
+    uiTextRaw(fb, x + 48, y + 88, buf, UI_TEXT2, UIF_BODY, UI_ALIGN_LEFT, w - 420);
     uiDot(fb, x + w - 250, y + 58, 8, UI_DIFF_COLS[std::clamp(selectedDiff, 0, 3)]);
     uiText(fb, x + w - 230, y + 44, UI_DIFF_NAMES[std::clamp(selectedDiff, 0, 3)], UI_TEXT, UIF_BODY_B);
     double total = chart.notes.empty() ? 180.0 : std::max(10.0, chart.notes.back().time + chart.notes.back().sustain);
@@ -607,7 +607,7 @@ static void drawStudioResults(uint32_t* fb, const Chart& chart, const Game& g, i
     uiText(fb, UI_MARGIN, 70, fc ? "Full combo!" : "Song complete", fc ? uiAccent() : UI_TEXT, UIF_HEADING);
     char buf[256];
     snprintf(buf, sizeof(buf), "%s  \xC2\xB7  %s", chart.title.c_str(), chart.artist.c_str());
-    uiText(fb, UI_MARGIN, 120, buf, UI_TEXT2, UIF_BODY, UI_ALIGN_LEFT, 1200);
+    uiTextRaw(fb, UI_MARGIN, 120, buf, UI_TEXT2, UIF_BODY, UI_ALIGN_LEFT, 1200);
     uiDot(fb, W - UI_MARGIN - uiTextWidth(UI_DIFF_NAMES[d], UIF_BODY_B) - 20, 92, 8, UI_DIFF_COLS[d]);
     uiText(fb, W - UI_MARGIN, 76, UI_DIFF_NAMES[d], UI_TEXT, UIF_BODY_B, UI_ALIGN_RIGHT);
 
@@ -661,7 +661,7 @@ static void drawStudioResults(uint32_t* fb, const Chart& chart, const Game& g, i
             if (n.time >= t0 && n.time < t1 && (n.hit || n.missed)) { tot++; if (n.hit) hit++; }
         int p = tot ? hit * 100 / tot : 100;
         int yy = ly + 100 + row * 54;
-        uiText(fb, rx + 40, yy, name.c_str(), UI_TEXT2, UIF_SMALL, UI_ALIGN_LEFT, rw - 330);
+        uiTextRaw(fb, rx + 40, yy, name.c_str(), UI_TEXT2, UIF_SMALL, UI_ALIGN_LEFT, rw - 330);
         int bx = rx + rw - 270, bw = 170;
         uiRoundRect(fb, bx, yy + 10, bw, 8, 4, UI_LINE);
         uiRoundRect(fb, bx, yy + 10, std::max(8, bw * p / 100), 8, 4, p == 100 ? uiAccent() : p >= 90 ? UI_OK : UI_TEXT3);
@@ -835,7 +835,7 @@ static void drawStudioStore(uint32_t* fb, const std::vector<SongT>& songs, int c
     if (info.searchQuery && info.searchQuery[0]) {
         char q[160];
         snprintf(q, sizeof(q), "\xE2\x80\x9C%s\xE2\x80\x9D", info.searchQuery);
-        uiText(fb, 1196, 106, q, UI_TEXT2, UIF_BODY, UI_ALIGN_RIGHT, 380);
+        uiTextRaw(fb, 1196, 106, q, UI_TEXT2, UIF_BODY, UI_ALIGN_RIGHT, 380);
     }
 
     const int n = (int)songs.size();
@@ -857,8 +857,8 @@ static void drawStudioStore(uint32_t* fb, const std::vector<SongT>& songs, int c
                 uiRoundRect(fb, listX, y + 13, 5, rowH - 32, 2, uiAccent());
             }
             int ty = y + (rowH - 6 - uiLineHeight(UIF_BODY)) / 2;
-            uiText(fb, listX + 28, ty, s.name.c_str(), sel ? UI_TEXT : UI_TEXT2, sel ? UIF_BODY_B : UIF_BODY, UI_ALIGN_LEFT, 520);
-            uiText(fb, listX + 570, ty, s.artist.c_str(), UI_TEXT3, UIF_BODY, UI_ALIGN_LEFT, 300);
+            uiTextRaw(fb, listX + 28, ty, s.name.c_str(), sel ? UI_TEXT : UI_TEXT2, sel ? UIF_BODY_B : UIF_BODY, UI_ALIGN_LEFT, 520);
+            uiTextRaw(fb, listX + 570, ty, s.artist.c_str(), UI_TEXT3, UIF_BODY, UI_ALIGN_LEFT, 300);
             std::string len = formatBridgeLengthMMSS(s.songLengthMs);
             uiText(fb, listX + listW - 24, ty, len.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_RIGHT);
             if (s.installed) {
@@ -878,16 +878,16 @@ static void drawStudioStore(uint32_t* fb, const std::vector<SongT>& songs, int c
     if (n > 0) {
         const SongT& s = songs[std::clamp(cursor, 0, n - 1)];
         int y = cy + 32;
-        uiText(fb, cx + 32, y, s.name.c_str(), UI_TEXT, UIF_HEADING, UI_ALIGN_LEFT, cw - 64);
+        uiTextRaw(fb, cx + 32, y, s.name.c_str(), UI_TEXT, UIF_HEADING, UI_ALIGN_LEFT, cw - 64);
         y += uiLineHeight(UIF_HEADING) + 4;
-        uiText(fb, cx + 32, y, s.artist.c_str(), UI_TEXT2, UIF_BODY, UI_ALIGN_LEFT, cw - 64);
+        uiTextRaw(fb, cx + 32, y, s.artist.c_str(), UI_TEXT2, UIF_BODY, UI_ALIGN_LEFT, cw - 64);
         y += 70;
         std::string len = formatBridgeLengthMMSS(s.songLengthMs);
         const char* labels[5] = { "Album", "Genre", "Year", "Charter", "Length" };
         const std::string* vals[5] = { &s.album, &s.genre, &s.year, &s.charter, &len };
         for (int i = 0; i < 5; i++) {
             uiText(fb, cx + 32, y, labels[i], UI_TEXT3, UIF_SMALL);
-            uiText(fb, cx + 190, y, vals[i]->empty() ? "-" : vals[i]->c_str(), UI_TEXT, UIF_SMALL_B, UI_ALIGN_LEFT, cw - 222);
+            uiTextRaw(fb, cx + 190, y, vals[i]->empty() ? "-" : vals[i]->c_str(), UI_TEXT, UIF_SMALL_B, UI_ALIGN_LEFT, cw - 222);
             y += 44;
         }
         // Difficulte guitare : 6 pastilles
@@ -921,7 +921,7 @@ static void drawStudioStore(uint32_t* fb, const std::vector<SongT>& songs, int c
             !strstr(info.statusBanner, "press [SQUARE]"))
             uiText(fb, cx + 32, y, info.statusBanner, UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, cw - 64);
         std::string folder = "/data/GH/" + folderOf(s.artist + " - " + s.name);
-        uiText(fb, cx + 32, cy + ch - 140, folder.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, cw - 64);
+        uiTextRaw(fb, cx + 32, cy + ch - 140, folder.c_str(), UI_TEXT3, UIF_SMALL, UI_ALIGN_LEFT, cw - 64);
         uiButton(fb, cx + 32, cy + ch - 96, cw - 64, 64, s.installed ? "Installed" : "Download",
                  !s.installed && !info.downloading);
     }

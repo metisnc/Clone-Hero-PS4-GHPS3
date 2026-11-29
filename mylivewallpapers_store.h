@@ -28,6 +28,7 @@
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 #include <algorithm>
 #include <sys/stat.h>
 #include <sys/socket.h>
@@ -137,6 +138,8 @@ static int  g_mlwTotalPages = 434;
 static int  g_mlwTotalResults = 12135;
 static char g_mlwStatusBanner[256] = "MYLIVEWALLPAPERS.COM (12,135+ Wallpapers): [X] Get / Apply  [SQUARE] Search  [L1/R1] Page  [L2] Res  [R2] Cat";
 static std::atomic<bool> g_mlwNeedsBgRefresh{false};
+static pthread_mutex_t g_mlwPendingBgMutex = PTHREAD_MUTEX_INITIALIZER;
+static std::string g_mlwPendingBgPath; // fond telecharge a appliquer (lu par le thread principal)
 static std::atomic<bool> g_mlwDownloading{false};
 static std::atomic<bool> g_mlwSearching{false};
 static std::atomic<uint32_t> g_mlwSearchRequestSeq{0};
@@ -1217,6 +1220,16 @@ static void* mlwPreviewWorkerThreadFunc(void* arg) {
         }
 
         pthread_mutex_lock(&g_mlwPreviewMutex);
+        // Cache borne (~518 Ko par apercu) : au-dela de 48 entrees, on retire celles qui ne sont
+        // plus dans la page affichee (sinon la memoire grossissait sans fin en parcourant les pages)
+        if (g_mlwPreviewCache.size() > 48) {
+            std::unordered_set<int> onPage;
+            for (const auto& itm : g_mlwItems) onPage.insert(itm.id);
+            for (auto e = g_mlwPreviewCache.begin(); e != g_mlwPreviewCache.end(); ) {
+                if (e->second.state != 1 && !onPage.count(e->first)) e = g_mlwPreviewCache.erase(e);
+                else ++e;
+            }
+        }
         for (int idx : checkOrder) {
             const auto& cand = g_mlwItems[idx];
             auto it = g_mlwPreviewCache.find(cand.id);
@@ -1628,8 +1641,10 @@ static void* mlwDownloadThreadFunc(void* arg) {
         g_mlwDownloadProgressPct.store(100);
         snprintf(g_mlwStatusBanner, sizeof(g_mlwStatusBanner),
                  "INSTALLED (1080P60): %s -> /data/GH_backgrounds/", item.title.c_str());
-        g_selectedBgUserPath = targetMp4;
-        g_menuBgVideoEnabled = true;
+        // Le fond est applique par le thread principal (std::string partagee : pas d ecriture ici)
+        pthread_mutex_lock(&g_mlwPendingBgMutex);
+        g_mlwPendingBgPath = targetMp4;
+        pthread_mutex_unlock(&g_mlwPendingBgMutex);
         g_mlwNeedsBgRefresh.store(true);
     } else {
         snprintf(g_mlwStatusBanner, sizeof(g_mlwStatusBanner),
@@ -1642,7 +1657,8 @@ static void* mlwDownloadThreadFunc(void* arg) {
 }
 
 static bool startMlwAsyncDownload(const MlwWallpaperItem& item) {
-    if (g_mlwDownloading.load()) return false;
+    bool idle = false; // drapeau pose avant le thread : pas de double telechargement
+    if (!g_mlwDownloading.compare_exchange_strong(idle, true)) return false;
     MlwDownloadTaskArgs* args = new MlwDownloadTaskArgs();
     args->item = item;
 
@@ -1658,5 +1674,6 @@ static bool startMlwAsyncDownload(const MlwWallpaperItem& item) {
     }
     pthread_attr_destroy(&attr);
     delete args;
+    g_mlwDownloading.store(false);
     return false;
 }
