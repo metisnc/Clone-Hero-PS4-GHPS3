@@ -1,46 +1,70 @@
-// Themes de notes : notes et boutons de frettes charges depuis /data/GH/themes/<nom>/
+// Themes de jeu : notes, boutons, piste et interface tires de packs de themes PC, element par element.
 //
-// Format des packs de themes PC (Frets on Fire / FoFiX / Phase Shift) :
-//   notes.png       : 5 colonnes (vert, rouge, jaune, bleu, orange) x 5 lignes
-//                     0 = note a gratter, 1 = HOPO, 2 = Star Power, 3 = Star Power HOPO,
-//                     4 = notes pendant la Star Power active (colonne 0 = a gratter, 1 = HOPO)
-//   fretbuttons.png : 5 colonnes x 3 lignes (0 = repos, 1 = appuye, 2 = touche / note tenue)
+// Format des packs (Frets on Fire / FoFiX / Phase Shift), un dossier par theme dans /data/GH/themes/<nom>/ :
+//   notes.png        5 colonnes (vert, rouge, jaune, bleu, orange) x 5 lignes (Guitar Hero) ou 6 lignes (Rock Band)
+//   fretbuttons.png  5 colonnes x 3 lignes (repos, appuye, touche)
+//   side_bars.png, center_lines.png, bpm_measure / bpm_beat / bpm_halfbeat.png   rails, cordes, barres de mesure
+//   rock_low / rock_med / rock_hi.png + rock_arr.png                            cadran de rock + aiguille
+//   splight.png      lampe Star Power (eteinte, chargee, active)
+//   mult.png (+ rockmeter.png)                                                  tubes du multiplicateur (+ boitier)
+//   hitflamesanimation.png                                                      flamme animee sur fond noir
+//   tails/tailN.png, tails/taileN.png                                           trainees (0 ratee, 1..5, 6 Star Power)
 //
+// Chaque element du jeu peut venir d'un theme different (ou rester en rendu Studio) : reglages, onglet Pistes.
 // Les images ne sont jamais incluses dans le jeu : chaque joueur depose ses packs sur sa PS4.
-// Chaque planche est convertie une fois en alpha premultiplie avec 3 niveaux de reduction (1, 1/2, 1/4),
-// puis dessinee avec un filtrage bilineaire dans le niveau le plus proche : nette de pres comme au loin.
+//
+// Qualite : chaque planche est preparee au chargement en une serie de tailles (x 0,75 a chaque fois, moyenne de
+// surface depuis l'original) ; le dessin part de la taille juste au-dessus, avec un filtrage bilineaire.
+// Les elements de taille fixe (boutons, lampes, multiplicateur, cadran) sont prepares a leur taille exacte
+// d'affichage puis simplement copies a chaque image.
 #pragma once
 #include <dirent.h>
 #include <string>
 #include <vector>
+#include <map>
+#include <unordered_map>
 
 static const char* NOTE_THEMES_DIR = "/data/GH/themes";
 
+// ---------------------------------------------------------------- Elements reglables separement
+enum ThemeElem { TE_NOTES, TE_FRETS, TE_TRACK, TE_ROCK, TE_SP, TE_MULT, TE_FLAMES, TE_TAILS, TE_COUNT };
+static const char* g_themeElemKeys[TE_COUNT]  = { "notes", "frets", "track", "rock", "sp", "mult", "flames", "tails" };
+static const char* g_themeElemLabels[TE_COUNT] = { "Notes", "Fret buttons", "Rails, strings and beat lines",
+                                                   "Rock meter", "Star Power", "Multiplier", "Hit flames",
+                                                   "Sustain tails" };
+
+// ---------------------------------------------------------------- Planches
+struct ThemeLevel { int w = 0, h = 0; std::vector<uint32_t> px; };   // (255 - alpha) << 24 | couleur premultipliee
 struct ThemeSheet {
-    int w[3] = {0, 0, 0}, h[3] = {0, 0, 0};
-    std::vector<uint32_t> px[3];   // (255 - alpha) << 24 | couleur premultipliee, comme les sprites des notes
-    bool ok() const { return !px[0].empty(); }
+    std::vector<ThemeLevel> lv;     // lv[0] = original, puis x 0,75 a chaque niveau
+    bool ok() const { return !lv.empty() && !lv[0].px.empty(); }
+    int w0() const { return lv.empty() ? 0 : lv[0].w; }
+    int h0() const { return lv.empty() ? 0 : lv[0].h; }
 };
 
 struct NoteTheme {
-    std::string name;      // nom du dossier
-    bool loaded = false;
+    std::string name;
+    unsigned loadedMask = 0;                      // elements charges (bits ThemeElem)
     ThemeSheet notes, frets;
-    ThemeSheet sideBars, centerLines;              // rails et cordes de la piste (facultatifs)
-    ThemeSheet bpmMeasure, bpmBeat, bpmHalf;       // barres de mesure, de temps et de demi-temps (facultatives)
-    float sideBarsEdge = 0.026f;                   // largeur d'un rail dans side_bars.png (fraction de la largeur)
-    ThemeSheet rockFace[3];                        // jauge de rock : rock_low / rock_med / rock_hi.png (facultatives)
-    ThemeSheet rockNeedle;                         // aiguille : rock_arr.png (pivot au centre de l'image)
-    ThemeSheet spLight;                            // splight.png : lampe Star Power (eteinte, chargee, active)
-    ThemeSheet multHousing, multTubes;             // rockmeter.png (boitier) et mult.png (x1..x4, puis x2..x8 en Star Power)
-    ThemeSheet flameAnim;                          // hitflamesanimation.png : 13 images de flamme sur fond noir
-    ThemeSheet tail[7], tailEnd[7];                // tails/tailN.png et tailEN.png : 0 ratee, 1..5 cordes, 6 Star Power
+    ThemeSheet sideBars, centerLines, bpmMeasure, bpmBeat, bpmHalf;
+    float sideBarsEdge = 0.026f;                  // largeur d'un rail dans side_bars.png (fraction de la largeur)
+    ThemeSheet rockFace[3], rockNeedle;
+    ThemeSheet spLight;
+    ThemeSheet multHousing, multTubes;
+    ThemeSheet flameAnim;
+    ThemeSheet tail[7], tailEnd[7];
 };
 
-static std::vector<std::string> g_noteThemeNames;   // dossiers trouves dans /data/GH/themes
-static std::string g_noteThemeSelected;             // "" = rendu Studio (dessine par le jeu)
-static NoteTheme g_noteTheme;                        // theme charge (si g_noteThemeSelected n'est pas vide)
-static int g_themeGemLaneHint = 0;                   // corde de la note en cours de dessin (Star Power active)
+static std::vector<std::string> g_noteThemeNames;         // dossiers trouves dans /data/GH/themes
+static std::vector<unsigned> g_noteThemeElemMask;         // elements fournis par chaque theme (meme ordre)
+static std::string g_themeElemSel[TE_COUNT];               // theme choisi pour chaque element ("" = Studio)
+static std::map<std::string, NoteTheme> g_themeLoaded;     // themes charges (adresses stables)
+static const NoteTheme* g_themeFor[TE_COUNT] = { nullptr };
+static const NoteTheme g_emptyTheme;
+static int g_themeGemLaneHint = 0;                         // corde de la note en cours de dessin (Star Power active)
+
+static inline const NoteTheme& TH(int e) { return g_themeFor[e] ? *g_themeFor[e] : g_emptyTheme; }
+static inline bool themeElemOn(int e) { return g_themeFor[e] != nullptr; }
 
 static bool themeFileExists(const std::string& p) {
     FILE* f = fopen(p.c_str(), "rb");
@@ -49,184 +73,333 @@ static bool themeFileExists(const std::string& p) {
     return true;
 }
 
+// Elements fournis par un dossier de theme (d'apres les fichiers presents)
+static unsigned themeDirElemMask(const std::string& base) {
+    unsigned m = 0;
+    if (themeFileExists(base + "/notes.png")) m |= 1u << TE_NOTES;
+    if (themeFileExists(base + "/fretbuttons.png")) m |= 1u << TE_FRETS;
+    if (themeFileExists(base + "/side_bars.png") || themeFileExists(base + "/center_lines.png") ||
+        themeFileExists(base + "/bpm_measure.png")) m |= 1u << TE_TRACK;
+    if (themeFileExists(base + "/rock_low.png") || themeFileExists(base + "/rock_med.png") ||
+        themeFileExists(base + "/rock_hi.png")) m |= 1u << TE_ROCK;
+    if (themeFileExists(base + "/splight.png")) m |= 1u << TE_SP;
+    if (themeFileExists(base + "/mult.png")) m |= 1u << TE_MULT;
+    if (themeFileExists(base + "/hitflamesanimation.png")) m |= 1u << TE_FLAMES;
+    if (themeFileExists(base + "/tails/tail1.png")) m |= 1u << TE_TAILS;
+    return m;
+}
+
 static void scanNoteThemes() {
     g_noteThemeNames.clear();
+    g_noteThemeElemMask.clear();
     DIR* d = opendir(NOTE_THEMES_DIR);
     if (!d) return;
     struct dirent* e;
+    std::vector<std::string> names;
     while ((e = readdir(d)) != nullptr) {
         if (e->d_name[0] == '.') continue;
-        std::string base = std::string(NOTE_THEMES_DIR) + "/" + e->d_name;
-        if (themeFileExists(base + "/notes.png") || themeFileExists(base + "/fretbuttons.png"))
-            g_noteThemeNames.push_back(e->d_name);
+        names.push_back(e->d_name);
     }
     closedir(d);
-    std::sort(g_noteThemeNames.begin(), g_noteThemeNames.end());
+    std::sort(names.begin(), names.end());
+    for (const auto& n : names) {
+        unsigned m = themeDirElemMask(std::string(NOTE_THEMES_DIR) + "/" + n);
+        if (m) { g_noteThemeNames.push_back(n); g_noteThemeElemMask.push_back(m); }
+    }
 }
 
-// Charge une planche PNG en alpha premultiplie + 2 niveaux reduits par moyenne 2x2
+// ---------------------------------------------------------------- Reechantillonnage de surface
+// Zone (x0, y0, cw, ch) d'une image premultipliee reechantillonnee en ow x oh : moyenne ponderee des pixels
+// couverts (separable) quand on reduit, interpolation bilineaire quand on agrandit.
+static std::vector<uint32_t> themeAreaResample(const uint32_t* src, int sw, int sh,
+                                               float x0, float y0, float cw, float ch, int ow, int oh) {
+    std::vector<uint32_t> out((size_t)ow * oh, 0xFF000000u);
+    if (ow <= 0 || oh <= 0 || sw <= 0 || sh <= 0) return out;
+    // 1) Horizontal : chaque colonne de sortie = moyenne des colonnes source couvertes (4 canaux en float)
+    std::vector<float> tmp((size_t)ow * sh * 4);
+    float sx = cw / ow;
+    for (int ox = 0; ox < ow; ox++) {
+        float a = x0 + ox * sx, b = a + sx;
+        if (sx < 1.0f) { float c = (a + b) * 0.5f - 0.5f; a = c; b = c + 1.0f; }   // agrandissement : bilineaire
+        int ia = (int)std::floor(a), ib = (int)std::ceil(b);
+        for (int y = 0; y < sh; y++) {
+            float acc[4] = {0, 0, 0, 0}, wsum = 0;
+            const uint32_t* row = src + (size_t)y * sw;
+            for (int x = ia; x < ib; x++) {
+                float wgt = std::min((float)x + 1.0f, b) - std::max((float)x, a);
+                if (wgt <= 0.0f) continue;
+                uint32_t p = row[std::clamp(x, 0, sw - 1)];
+                acc[0] += wgt * (p >> 24); acc[1] += wgt * ((p >> 16) & 0xFF);
+                acc[2] += wgt * ((p >> 8) & 0xFF); acc[3] += wgt * (p & 0xFF);
+                wsum += wgt;
+            }
+            float* t = &tmp[((size_t)y * ow + ox) * 4];
+            float inv = wsum > 0 ? 1.0f / wsum : 0.0f;
+            if (wsum > 0) { t[0] = acc[0] * inv; t[1] = acc[1] * inv; t[2] = acc[2] * inv; t[3] = acc[3] * inv; }
+            else { t[0] = 255; t[1] = t[2] = t[3] = 0; }
+        }
+    }
+    // 2) Vertical
+    float sy = ch / oh;
+    for (int oy = 0; oy < oh; oy++) {
+        float a = y0 + oy * sy, b = a + sy;
+        if (sy < 1.0f) { float c = (a + b) * 0.5f - 0.5f; a = c; b = c + 1.0f; }
+        int ia = (int)std::floor(a), ib = (int)std::ceil(b);
+        for (int ox = 0; ox < ow; ox++) {
+            float acc[4] = {0, 0, 0, 0}, wsum = 0;
+            for (int y = ia; y < ib; y++) {
+                float wgt = std::min((float)y + 1.0f, b) - std::max((float)y, a);
+                if (wgt <= 0.0f) continue;
+                const float* t = &tmp[((size_t)std::clamp(y, 0, sh - 1) * ow + ox) * 4];
+                acc[0] += wgt * t[0]; acc[1] += wgt * t[1]; acc[2] += wgt * t[2]; acc[3] += wgt * t[3];
+                wsum += wgt;
+            }
+            if (wsum <= 0) continue;
+            float inv = 1.0f / wsum;
+            auto c8 = [](float v) { return (uint32_t)std::clamp((int)(v + 0.5f), 0, 255); };
+            out[(size_t)oy * ow + ox] = (c8(acc[0] * inv) << 24) | (c8(acc[1] * inv) << 16) |
+                                        (c8(acc[2] * inv) << 8) | c8(acc[3] * inv);
+        }
+    }
+    return out;
+}
+
+// Charge une planche PNG en alpha premultiplie, puis prepare les tailles reduites (x 0,75 a chaque fois)
 static bool loadThemeSheet(const std::string& path, ThemeSheet& out) {
+    out = ThemeSheet();
     int w = 0, h = 0, ch = 0;
     unsigned char* data = stbi_load(path.c_str(), &w, &h, &ch, 4);
     if (!data) return false;
-    out.w[0] = w; out.h[0] = h;
-    out.px[0].resize((size_t)w * h);
+    ThemeLevel l0;
+    l0.w = w; l0.h = h;
+    l0.px.resize((size_t)w * h);
     for (size_t i = 0; i < (size_t)w * h; i++) {
         unsigned a = data[i * 4 + 3];
         unsigned r = data[i * 4] * a / 255, g = data[i * 4 + 1] * a / 255, b = data[i * 4 + 2] * a / 255;
-        out.px[0][i] = ((255u - a) << 24) | (r << 16) | (g << 8) | b;
+        l0.px[i] = ((255u - a) << 24) | (r << 16) | (g << 8) | b;
     }
     stbi_image_free(data);
-    for (int l = 1; l < 3; l++) {
-        int pw = out.w[l - 1], ph = out.h[l - 1];
-        int nw = std::max(1, pw / 2), nh = std::max(1, ph / 2);
-        out.w[l] = nw; out.h[l] = nh;
-        out.px[l].resize((size_t)nw * nh);
-        const std::vector<uint32_t>& s = out.px[l - 1];
-        for (int y = 0; y < nh; y++) {
-            for (int x = 0; x < nw; x++) {
-                unsigned sa = 0, sr = 0, sg = 0, sb = 0;
-                for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) {
-                    uint32_t p = s[(size_t)std::min(ph - 1, 2 * y + j) * pw + std::min(pw - 1, 2 * x + i)];
-                    sa += p >> 24; sr += (p >> 16) & 0xFF; sg += (p >> 8) & 0xFF; sb += p & 0xFF;
-                }
-                out.px[l][(size_t)y * nw + x] = ((sa / 4) << 24) | ((sr / 4) << 16) | ((sg / 4) << 8) | (sb / 4);
-            }
-        }
+    out.lv.push_back(std::move(l0));
+    float f = 0.75f;
+    for (int i = 1; i < 12; i++, f *= 0.75f) {
+        int nw = (int)std::lround(w * f), nh = (int)std::lround(h * f);
+        if (nw < 8 || nh < 4) break;
+        ThemeLevel l;
+        l.w = nw; l.h = nh;
+        l.px = themeAreaResample(out.lv[0].px.data(), w, h, 0, 0, (float)w, (float)h, nw, nh);
+        out.lv.push_back(std::move(l));
     }
     return true;
 }
 
-// Selectionne un theme ("" = Studio). Renvoie faux si le dossier n'a aucune planche lisible.
-static bool selectNoteTheme(const std::string& name) {
-    g_noteTheme = NoteTheme();
-    g_noteThemeSelected = name;
-    if (name.empty()) return true;
-    std::string base = std::string(NOTE_THEMES_DIR) + "/" + name;
-    g_noteTheme.name = name;
-    bool n = loadThemeSheet(base + "/notes.png", g_noteTheme.notes);
-    bool f = loadThemeSheet(base + "/fretbuttons.png", g_noteTheme.frets);
-    bool sb = loadThemeSheet(base + "/side_bars.png", g_noteTheme.sideBars);
-    bool cl = loadThemeSheet(base + "/center_lines.png", g_noteTheme.centerLines);
-    loadThemeSheet(base + "/bpm_measure.png", g_noteTheme.bpmMeasure);
-    loadThemeSheet(base + "/bpm_beat.png", g_noteTheme.bpmBeat);
-    loadThemeSheet(base + "/bpm_halfbeat.png", g_noteTheme.bpmHalf);
-    loadThemeSheet(base + "/rock_low.png", g_noteTheme.rockFace[0]);
-    loadThemeSheet(base + "/rock_med.png", g_noteTheme.rockFace[1]);
-    loadThemeSheet(base + "/rock_hi.png", g_noteTheme.rockFace[2]);
-    loadThemeSheet(base + "/rock_arr.png", g_noteTheme.rockNeedle);
-    loadThemeSheet(base + "/splight.png", g_noteTheme.spLight);
-    loadThemeSheet(base + "/rockmeter.png", g_noteTheme.multHousing);
-    loadThemeSheet(base + "/mult.png", g_noteTheme.multTubes);
-    loadThemeSheet(base + "/hitflamesanimation.png", g_noteTheme.flameAnim);
-    for (int i = 0; i < 7; i++) {
-        loadThemeSheet(base + "/tails/tail" + std::to_string(i) + ".png", g_noteTheme.tail[i]);
-        loadThemeSheet(base + "/tails/taile" + std::to_string(i) + ".png", g_noteTheme.tailEnd[i]);
+// ---------------------------------------------------------------- Chargement par element
+static void loadThemeElem(NoteTheme& t, int e) {
+    if (t.loadedMask & (1u << e)) return;
+    t.loadedMask |= 1u << e;
+    const std::string base = std::string(NOTE_THEMES_DIR) + "/" + t.name;
+    switch (e) {
+        case TE_NOTES: loadThemeSheet(base + "/notes.png", t.notes); break;
+        case TE_FRETS: loadThemeSheet(base + "/fretbuttons.png", t.frets); break;
+        case TE_TRACK:
+            if (loadThemeSheet(base + "/side_bars.png", t.sideBars)) {
+                // Largeur reelle d'un rail : premiere colonne transparente au milieu de l'image
+                const ThemeLevel& s = t.sideBars.lv[0];
+                const uint32_t* row = s.px.data() + (size_t)(s.h / 2) * s.w;
+                int x = 0;
+                while (x < s.w / 3 && (row[x] >> 24) < 250) x++;
+                if (x > 0 && x < s.w / 3) t.sideBarsEdge = (float)x / (float)s.w;
+            }
+            loadThemeSheet(base + "/center_lines.png", t.centerLines);
+            loadThemeSheet(base + "/bpm_measure.png", t.bpmMeasure);
+            loadThemeSheet(base + "/bpm_beat.png", t.bpmBeat);
+            loadThemeSheet(base + "/bpm_halfbeat.png", t.bpmHalf);
+            break;
+        case TE_ROCK:
+            loadThemeSheet(base + "/rock_low.png", t.rockFace[0]);
+            loadThemeSheet(base + "/rock_med.png", t.rockFace[1]);
+            loadThemeSheet(base + "/rock_hi.png", t.rockFace[2]);
+            loadThemeSheet(base + "/rock_arr.png", t.rockNeedle);
+            break;
+        case TE_SP: loadThemeSheet(base + "/splight.png", t.spLight); break;
+        case TE_MULT:
+            loadThemeSheet(base + "/mult.png", t.multTubes);
+            loadThemeSheet(base + "/rockmeter.png", t.multHousing);
+            break;
+        case TE_FLAMES: loadThemeSheet(base + "/hitflamesanimation.png", t.flameAnim); break;
+        case TE_TAILS:
+            for (int i = 0; i < 7; i++) {
+                loadThemeSheet(base + "/tails/tail" + std::to_string(i) + ".png", t.tail[i]);
+                loadThemeSheet(base + "/tails/taile" + std::to_string(i) + ".png", t.tailEnd[i]);
+            }
+            break;
+        default: break;
     }
-    // Largeur reelle d'un rail : premiere colonne transparente au milieu de l'image en partant de la gauche
-    if (sb) {
-        const ThemeSheet& s = g_noteTheme.sideBars;
-        const uint32_t* row = s.px[0].data() + (size_t)(s.h[0] / 2) * s.w[0];
-        int x = 0;
-        while (x < s.w[0] / 3 && (row[x] >> 24) < 250) x++;
-        if (x > 0 && x < s.w[0] / 3) g_noteTheme.sideBarsEdge = (float)x / (float)s.w[0];
-    }
-    g_noteTheme.loaded = n || f || sb || cl;
-    if (!g_noteTheme.loaded) { g_noteThemeSelected.clear(); g_noteTheme = NoteTheme(); }
-    return g_noteTheme.loaded;
 }
 
-// Dessine la case (col, row) d'une grille cols x rows, centree sur (cx, cy), large de dstW pixels.
-// grey : 0 = couleurs normales, 1 = grise et assombrie (note ratee, corde desactivee).
+static std::unordered_map<uint64_t, ThemeLevel> g_themeExactCache;   // images a taille exacte (elements fixes)
+
+// Applique les choix : charge ce qui manque, libere les themes plus utilises, vide les images preparees
+static void applyThemeSelections() {
+    for (int e = 0; e < TE_COUNT; e++) {
+        g_themeFor[e] = nullptr;
+        if (g_themeElemSel[e].empty()) continue;
+        if (!themeDirElemMask(std::string(NOTE_THEMES_DIR) + "/" + g_themeElemSel[e])) { g_themeElemSel[e].clear(); continue; }
+        NoteTheme& t = g_themeLoaded[g_themeElemSel[e]];
+        t.name = g_themeElemSel[e];
+        loadThemeElem(t, e);
+        g_themeFor[e] = &t;
+    }
+    // Themes qui ne servent plus : liberes
+    for (auto it = g_themeLoaded.begin(); it != g_themeLoaded.end();) {
+        bool used = false;
+        for (int e = 0; e < TE_COUNT; e++) if (g_themeElemSel[e] == it->first) used = true;
+        it = used ? std::next(it) : g_themeLoaded.erase(it);
+    }
+    for (int e = 0; e < TE_COUNT; e++)
+        if (!g_themeElemSel[e].empty()) {
+            auto it = g_themeLoaded.find(g_themeElemSel[e]);
+            g_themeFor[e] = it != g_themeLoaded.end() ? &it->second : nullptr;
+        }
+    g_themeExactCache.clear();
+}
+
+// Theme d'un element ("" = Studio) ; tous les elements a la fois avec selectAllThemeElems
+static void selectThemeElem(int e, const std::string& name) { g_themeElemSel[e] = name; applyThemeSelections(); }
+static void selectAllThemeElems(const std::string& name) {
+    for (int e = 0; e < TE_COUNT; e++) {
+        bool provides = name.empty();
+        for (size_t i = 0; i < g_noteThemeNames.size(); i++)
+            if (g_noteThemeNames[i] == name && (g_noteThemeElemMask[i] & (1u << e))) provides = true;
+        g_themeElemSel[e] = provides ? name : std::string();
+    }
+    applyThemeSelections();
+}
+
+// ---------------------------------------------------------------- Dessin
+static inline uint32_t themeLerp4(uint32_t a, uint32_t b, uint32_t f) {
+    uint32_t ag = (a >> 8) & 0x00FF00FFu, arb = a & 0x00FF00FFu;
+    uint32_t bg = (b >> 8) & 0x00FF00FFu, brb = b & 0x00FF00FFu;
+    return (((arb * (256 - f) + brb * f) >> 8) & 0x00FF00FFu) | ((ag * (256 - f) + bg * f) & 0xFF00FF00u);
+}
+
+// Melange d'un pixel premultiplie : normal, grise (grey 0..1) ou en ajout de lumiere (additive)
+static inline void themePutPx(uint32_t& d, uint32_t sp, float grey, bool additive) {
+    uint32_t invA = sp >> 24;
+    if (invA >= 255) return;
+    if (grey > 0.0f) {
+        uint32_t r = (sp >> 16) & 0xFF, g = (sp >> 8) & 0xFF, b = sp & 0xFF;
+        uint32_t l = (r * 77 + g * 151 + b * 28) >> 8;
+        l = (uint32_t)(l * (1.0f - 0.45f * grey));
+        auto mix = [&](uint32_t c) { return (uint32_t)(c + (l - (float)c) * grey); };
+        sp = (sp & 0xFF000000u) | (mix(r) << 16) | (mix(g) << 8) | mix(b);
+    }
+    if (additive) {
+        uint32_t r = std::min(255u, ((d >> 16) & 0xFF) + ((sp >> 16) & 0xFF));
+        uint32_t g = std::min(255u, ((d >> 8) & 0xFF) + ((sp >> 8) & 0xFF));
+        uint32_t b = std::min(255u, (d & 0xFF) + (sp & 0xFF));
+        d = 0xFF000000u | (r << 16) | (g << 8) | b;
+        return;
+    }
+    if (invA == 0) { d = 0xFF000000u | sp; return; }
+    uint32_t rb = (((d & 0x00FF00FFu) * invA) >> 8) & 0x00FF00FFu;
+    uint32_t g  = (((d & 0x0000FF00u) * invA) >> 8) & 0x0000FF00u;
+    d = (0xFF000000u | (sp & 0x00FFFFFFu)) + (rb | g);
+}
+
+// Niveau de la planche le plus petit qui reste plus grand que l'affichage (reduction <= 1,33 ensuite)
+static int themePickLevel(const ThemeSheet& sh, float srcPerDst0) {
+    int lvl = 0;
+    float f = 1.0f;
+    while (lvl + 1 < (int)sh.lv.size() && srcPerDst0 * f * 0.75f >= 1.0f) { f *= 0.75f; lvl++; }
+    return lvl;
+}
+
+// Case (col, row) d'une grille cols x rows, centree sur (cx, cy), large de dstW pixels (taille quelconque)
 static void drawThemeCell(uint32_t* fb, const ThemeSheet& sh, int cols, int rows, int col, int row,
                           float cx, float cy, float dstW, float grey = 0.0f, bool additive = false) {
     if (!sh.ok() || dstW < 2.0f) return;
-    float cellW0 = (float)sh.w[0] / cols, cellH0 = (float)sh.h[0] / rows;
-    float scale = dstW / cellW0;                         // taille ecran / taille du niveau 0
-    int lvl = scale < 0.30f ? 2 : (scale < 0.60f ? 1 : 0);
-    const float lvlScale = (float)(1 << lvl);
-    const int sw = sh.w[lvl], shh = sh.h[lvl];
-    const uint32_t* spr = sh.px[lvl].data();
-    float cellW = cellW0 / lvlScale, cellH = cellH0 / lvlScale;
-    float sx0 = col * cellW, sy0 = row * cellH;          // coin de la case dans le niveau choisi
-    float k = (cellW / dstW);                            // pixels source par pixel ecran
-    float dstH = cellH / k;
-    int x0 = std::max(0, (int)std::floor(cx - dstW * 0.5f)), x1 = std::min(W - 1, (int)std::ceil(cx + dstW * 0.5f));
-    int y0 = std::max(0, (int)std::floor(cy - dstH * 0.5f)), y1 = std::min(H - 1, (int)std::ceil(cy + dstH * 0.5f));
-    const int cxMin = (int)std::floor(sx0), cxMax = (int)std::ceil(sx0 + cellW) - 1;
-    const int cyMin = (int)std::floor(sy0), cyMax = (int)std::ceil(sy0 + cellH) - 1;
-    auto texel = [&](int x, int y) -> uint32_t {
-        if (x < cxMin || x > cxMax || y < cyMin || y > cyMax || x >= sw || y >= shh) return 0xFF000000u;
-        return spr[(size_t)y * sw + x];
-    };
-    auto lerp4 = [](uint32_t a, uint32_t b, uint32_t f) -> uint32_t {
-        uint32_t ag = (a >> 8) & 0x00FF00FFu, arb = a & 0x00FF00FFu;
-        uint32_t bg = (b >> 8) & 0x00FF00FFu, brb = b & 0x00FF00FFu;
-        return (((arb * (256 - f) + brb * f) >> 8) & 0x00FF00FFu) | ((ag * (256 - f) + bg * f) & 0xFF00FF00u);
-    };
-    // Colonnes source pre-calculees une fois pour toute la case (au lieu d'un calcul flottant par pixel)
-    static int s_ix[W];
-    static uint16_t s_fx[W];
-    static bool s_in[W];
+    const float cellW0 = (float)sh.w0() / cols, cellH0 = (float)sh.h0() / rows;
+    const int lvl = themePickLevel(sh, cellW0 / dstW);
+    const ThemeLevel& L = sh.lv[lvl];
+    const float ls = (float)L.w / (float)sh.w0();                 // echelle du niveau
+    const float cellW = cellW0 * ls, cellH = cellH0 * ((float)L.h / (float)sh.h0());
+    const float sx0 = col * cellW, sy0 = row * cellH;
+    const float k = cellW / dstW;                                  // pixels source par pixel ecran
+    const float dstH = cellH / k;
+    const int x0 = std::max(0, (int)std::floor(cx - dstW * 0.5f)), x1 = std::min(W - 1, (int)std::ceil(cx + dstW * 0.5f));
+    const int y0 = std::max(0, (int)std::floor(cy - dstH * 0.5f)), y1 = std::min(H - 1, (int)std::ceil(cy + dstH * 0.5f));
+    const int cxMin = (int)std::floor(sx0), cxMax = std::min(L.w - 1, (int)std::ceil(sx0 + cellW) - 1);
+    const int cyMin = (int)std::floor(sy0), cyMax = std::min(L.h - 1, (int)std::ceil(sy0 + cellH) - 1);
+    const uint32_t* spr = L.px.data();
+    static int s_ix[W]; static uint16_t s_fx[W]; static uint8_t s_m[W];
     for (int px = x0; px <= x1; px++) {
         float u = sx0 + ((float)px + 0.5f - (cx - dstW * 0.5f)) * k - 0.5f;
         int ix = (int)std::floor(u);
-        s_ix[px] = ix;
-        s_fx[px] = (uint16_t)((u - ix) * 256.0f);
-        s_in[px] = (ix >= cxMin && ix + 1 <= cxMax && ix + 1 < sw);
+        s_ix[px] = ix; s_fx[px] = (uint16_t)((u - ix) * 256.0f);
+        s_m[px] = (uint8_t)((ix >= cxMin && ix <= cxMax ? 1 : 0) | (ix + 1 >= cxMin && ix + 1 <= cxMax ? 2 : 0));
     }
+    const uint32_t T = 0xFF000000u;
     for (int py = y0; py <= y1; py++) {
         float v = sy0 + ((float)py + 0.5f - (cy - dstH * 0.5f)) * k - 0.5f;
         int iy = (int)std::floor(v);
         uint32_t fy = (uint32_t)((v - iy) * 256.0f);
-        if (iy + 1 < cyMin || iy > cyMax) continue;
-        uint32_t* row = fb + (size_t)py * W;
-        const bool rowsIn = (iy >= cyMin && iy + 1 <= cyMax && iy + 1 < shh);
-        const uint32_t* r0 = spr + (size_t)std::clamp(iy, 0, shh - 1) * sw;
-        const uint32_t* r1 = spr + (size_t)std::clamp(iy + 1, 0, shh - 1) * sw;
+        bool in0 = iy >= cyMin && iy <= cyMax, in1 = iy + 1 >= cyMin && iy + 1 <= cyMax;
+        if (!in0 && !in1) continue;
+        const uint32_t* r0 = spr + (size_t)std::clamp(iy, 0, L.h - 1) * L.w;
+        const uint32_t* r1 = spr + (size_t)std::clamp(iy + 1, 0, L.h - 1) * L.w;
+        uint32_t* drow = fb + (size_t)py * W;
         for (int px = x0; px <= x1; px++) {
-            int ix = s_ix[px];
-            uint32_t fx = s_fx[px];
-            uint32_t t00, t10, t01, t11;
-            if (rowsIn && s_in[px]) { t00 = r0[ix]; t10 = r0[ix + 1]; t01 = r1[ix]; t11 = r1[ix + 1]; }
-            else { t00 = texel(ix, iy); t10 = texel(ix + 1, iy); t01 = texel(ix, iy + 1); t11 = texel(ix + 1, iy + 1); }
-            if ((t00 & t10 & t01 & t11) >= 0xFF000000u) continue;
-            uint32_t sp = lerp4(lerp4(t00, t10, fx), lerp4(t01, t11, fx), fy);
-            uint32_t invA = sp >> 24;
-            if (invA >= 255) continue;
-            if (grey > 0.0f) {
-                uint32_t r = (sp >> 16) & 0xFF, g = (sp >> 8) & 0xFF, b = sp & 0xFF;
-                uint32_t l = (r * 77 + g * 151 + b * 28) >> 8;
-                l = (uint32_t)(l * (1.0f - 0.45f * grey));
-                auto mix = [&](uint32_t c) { return (uint32_t)(c + (l - (float)c) * grey); };
-                sp = (sp & 0xFF000000u) | (mix(r) << 16) | (mix(g) << 8) | mix(b);
-            }
-            uint32_t d = row[px];
-            if (additive) {   // lumiere ajoutee (images sur fond noir) : chaque canal sature a 255
-                uint32_t r = std::min(255u, ((d >> 16) & 0xFF) + ((sp >> 16) & 0xFF));
-                uint32_t gg = std::min(255u, ((d >> 8) & 0xFF) + ((sp >> 8) & 0xFF));
-                uint32_t b = std::min(255u, (d & 0xFF) + (sp & 0xFF));
-                row[px] = 0xFF000000u | (r << 16) | (gg << 8) | b;
-                continue;
-            }
-            uint32_t rb = (((d & 0x00FF00FFu) * invA) >> 8) & 0x00FF00FFu;
-            uint32_t g  = (((d & 0x0000FF00u) * invA) >> 8) & 0x0000FF00u;
-            row[px] = (0xFF000000u | (sp & 0x00FFFFFFu)) + (rb | g);
+            int ix = s_ix[px]; uint8_t m = s_m[px];
+            if (!m) continue;
+            uint32_t t00 = (in0 && (m & 1)) ? r0[ix] : T, t10 = (in0 && (m & 2)) ? r0[ix + 1] : T;
+            uint32_t t01 = (in1 && (m & 1)) ? r1[ix] : T, t11 = (in1 && (m & 2)) ? r1[ix + 1] : T;
+            if ((t00 & t10 & t01 & t11) >= T) continue;
+            themePutPx(drow[px], themeLerp4(themeLerp4(t00, t10, s_fx[px]), themeLerp4(t01, t11, s_fx[px]), fy), grey, additive);
         }
+    }
+}
+
+// Meme case, preparee une fois a la taille exacte (moyenne de surface depuis l'original) puis copiee :
+// pour les elements de taille fixe (boutons, lampes, multiplicateur, cadran, flammes)
+static void drawThemeCellExact(uint32_t* fb, const ThemeSheet& sh, int cols, int rows, int col, int row,
+                               float cx, float cy, float dstW, float grey = 0.0f, bool additive = false) {
+    if (!sh.ok() || dstW < 2.0f) return;
+    const float cellW0 = (float)sh.w0() / cols, cellH0 = (float)sh.h0() / rows;
+    const int ow = std::max(1, (int)std::lround(dstW));
+    const int oh = std::max(1, (int)std::lround(dstW * cellH0 / cellW0));
+    uint64_t key = ((uint64_t)(uintptr_t)&sh * 1000003ull) ^ ((uint64_t)col << 40) ^ ((uint64_t)row << 48) ^
+                   ((uint64_t)cols << 56) ^ ((uint64_t)ow << 16) ^ (uint64_t)rows;
+    auto it = g_themeExactCache.find(key);
+    if (it == g_themeExactCache.end()) {
+        if (g_themeExactCache.size() > 400) g_themeExactCache.clear();
+        ThemeLevel L;
+        L.w = ow; L.h = oh;
+        L.px = themeAreaResample(sh.lv[0].px.data(), sh.w0(), sh.h0(), col * cellW0, row * cellH0, cellW0, cellH0, ow, oh);
+        it = g_themeExactCache.emplace(key, std::move(L)).first;
+    }
+    const ThemeLevel& L = it->second;
+    int dx0 = (int)std::lround(cx - ow * 0.5f), dy0 = (int)std::lround(cy - oh * 0.5f);
+    for (int j = 0; j < oh; j++) {
+        int py = dy0 + j;
+        if ((unsigned)py >= (unsigned)H) continue;
+        uint32_t* drow = fb + (size_t)py * W;
+        const uint32_t* srow = L.px.data() + (size_t)j * ow;
+        int i0 = std::max(0, -dx0), i1 = std::min(ow, W - dx0);
+        for (int i = i0; i < i1; i++) themePutPx(drow[dx0 + i], srow[i], grey, additive);
     }
 }
 
 // Note a partir du theme. lane : 0..4, ou -1 pour une note pendant la Star Power active (cyan).
 static bool themeDrawGem(uint32_t* fb, float cx, float cy, float rx, int lane, bool isHopo, bool isStarPower, bool isMissed) {
-    if (!g_noteTheme.loaded || !g_noteTheme.notes.ok()) return false;
-    // Nombre de lignes deduit de la forme de la planche (cases carrees) :
-    //   5 lignes (themes Guitar Hero) : 0 note, 1 HOPO, 2 Star Power, 3 Star Power HOPO, 4 Star Power active (2 cases)
-    //   6 lignes (themes Rock Band)   : 0 note, 1 HOPO, 2 Star Power active, 3 active HOPO, 4 Star Power, 5 Star Power HOPO
-    const ThemeSheet& sh = g_noteTheme.notes;
-    int rows = std::max(1, (int)std::lround((double)sh.h[0] * 5.0 / sh.w[0]));
+    const NoteTheme& t = TH(TE_NOTES);
+    if (!t.notes.ok()) return false;
+    // Lignes deduites de la forme de la planche (cases carrees) :
+    //   5 lignes (Guitar Hero) : 0 note, 1 HOPO, 2 Star Power, 3 Star Power HOPO, 4 Star Power active (2 cases)
+    //   6 lignes (Rock Band)   : 0 note, 1 HOPO, 2 Star Power active, 3 active HOPO, 4 Star Power, 5 Star Power HOPO
+    const ThemeSheet& sh = t.notes;
+    int rows = std::max(1, (int)std::lround((double)sh.h0() * 5.0 / sh.w0()));
     int col, row;
     if (rows >= 6) {
-        // Star Power active : une case par couleur ; la vraie couleur vient de g_themeGemLaneHint
         int l = lane >= 0 ? lane : std::clamp(g_themeGemLaneHint, 0, 4);
         if (lane < 0)         row = isHopo ? 3 : 2;
         else if (isStarPower) row = isHopo ? 5 : 4;
@@ -234,26 +407,25 @@ static bool themeDrawGem(uint32_t* fb, float cx, float cy, float rx, int lane, b
         col = l;
     } else if (lane < 0) { col = isHopo ? 1 : 0; row = std::min(4, rows - 1); }
     else                 { col = lane; row = std::min(rows - 1, isStarPower ? (isHopo ? 3 : 2) : (isHopo ? 1 : 0)); }
-    // La note du theme occupe ~87 % de sa case : la case fait 2,5 rayons de large
+    // La note occupe ~87 % de sa case : la case fait 2,5 rayons de large
     drawThemeCell(fb, sh, 5, rows, col, row, cx, cy, rx * 2.5f, isMissed ? 1.0f : 0.0f);
     return true;
 }
 
-// Bouton de frette a partir du theme
+// Bouton de frette a partir du theme (taille fixe : prepare a la taille exacte)
 static bool themeDrawFret(uint32_t* fb, float cx, float cy, float rx, int lane, bool isHeld, bool laneEnabled, bool isHit) {
-    if (!g_noteTheme.loaded || !g_noteTheme.frets.ok() || lane < 0 || lane > 4) return false;
+    const NoteTheme& t = TH(TE_FRETS);
+    if (!t.frets.ok() || lane < 0 || lane > 4) return false;
     int row = !laneEnabled ? 0 : (isHeld ? 1 : (isHit ? 2 : 0));
-    // rx = 0,465 x largeur de corde ; la case du bouton fait la largeur de la corde
-    drawThemeCell(fb, g_noteTheme.frets, 5, 3, lane, row, cx, cy, rx / 0.465f, laneEnabled ? 0.0f : 0.85f);
+    drawThemeCellExact(fb, t.frets, 5, 3, lane, row, cx, cy, rx / 0.465f, laneEnabled ? 0.0f : 0.85f);
     return true;
 }
 
-// Pixel premultiplie (format des planches) melange dans le fond, avec une opacite supplementaire (0..256)
+// Pixel premultiplie melange dans le fond, avec une opacite supplementaire (0..256)
 static inline void themeBlend(uint32_t& d, uint32_t sp, int extraAlpha256) {
     uint32_t a = 255u - (sp >> 24);
     if (a == 0) return;
     if (extraAlpha256 < 256) {
-        // reduit couleur premultipliee et opacite dans la meme proportion
         uint32_t rb = (((sp & 0x00FF00FFu) * (uint32_t)extraAlpha256) >> 8) & 0x00FF00FFu;
         uint32_t g  = (((sp & 0x0000FF00u) * (uint32_t)extraAlpha256) >> 8) & 0x0000FF00u;
         sp = rb | g; a = (a * (uint32_t)extraAlpha256) >> 8;
@@ -266,32 +438,41 @@ static inline void themeBlend(uint32_t& d, uint32_t sp, int extraAlpha256) {
 
 // Echantillon bilineaire du niveau 0 d'une planche (u, v dans 0..1)
 static inline uint32_t themeSample(const ThemeSheet& s, float u, float v) {
-    const int w = s.w[0], h = s.h[0];
+    const ThemeLevel& L = s.lv[0];
+    const int w = L.w, h = L.h;
     float x = std::clamp(u, 0.0f, 1.0f) * (w - 1), y = std::clamp(v, 0.0f, 1.0f) * (h - 1);
-    int ix = std::min((int)x, w - 2 < 0 ? 0 : w - 2), iy = std::min((int)y, h - 2 < 0 ? 0 : h - 2);
+    int ix = std::min((int)x, std::max(0, w - 2)), iy = std::min((int)y, std::max(0, h - 2));
     uint32_t fx = (uint32_t)((x - ix) * 256.0f), fy = (uint32_t)((y - iy) * 256.0f);
-    const uint32_t* p0 = s.px[0].data() + (size_t)iy * w;
+    const uint32_t* p0 = L.px.data() + (size_t)iy * w;
     const uint32_t* p1 = p0 + (h > 1 ? w : 0);
     int ix1 = w > 1 ? ix + 1 : ix;
-    auto lerp4 = [](uint32_t a, uint32_t b, uint32_t f) -> uint32_t {
-        uint32_t ag = (a >> 8) & 0x00FF00FFu, arb = a & 0x00FF00FFu;
-        uint32_t bg = (b >> 8) & 0x00FF00FFu, brb = b & 0x00FF00FFu;
-        return (((arb * (256 - f) + brb * f) >> 8) & 0x00FF00FFu) | ((ag * (256 - f) + bg * f) & 0xFF00FF00u);
-    };
-    return lerp4(lerp4(p0[ix], p0[ix1], fx), lerp4(p1[ix], p1[ix1], fx), fy);
+    return themeLerp4(themeLerp4(p0[ix], p0[ix1], fx), themeLerp4(p1[ix], p1[ix1], fx), fy);
 }
 
-// Une ligne de la piste (y) couverte par une planche etiree de xl a xr ; v = position verticale dans l'image.
-// fade256 : fondu vers l'horizon (comme la piste).
+// Une ligne de l'ecran (y) couverte par une planche etiree de xl a xr ; v = position verticale dans l'image.
+// Le niveau de taille est choisi d'apres la largeur ; colonnes en virgule fixe (pas de calcul flottant par pixel).
 static void themeDrawRowStrip(uint32_t* fb, const ThemeSheet& s, int y, float xl, float xr, float v, int fade256) {
     if (!s.ok() || xr - xl < 2.0f || (unsigned)y >= (unsigned)H) return;
+    const int lvl = themePickLevel(s, (float)s.w0() / (xr - xl));
+    const ThemeLevel& L = s.lv[lvl];
+    float fyF = std::clamp(v, 0.0f, 1.0f) * (L.h - 1);
+    int iy = std::min((int)fyF, std::max(0, L.h - 2));
+    uint32_t fy = (uint32_t)((fyF - iy) * 256.0f);
+    const uint32_t* r0 = L.px.data() + (size_t)iy * L.w;
+    const uint32_t* r1 = r0 + (L.h > 1 ? L.w : 0);
     uint32_t* row = fb + (size_t)y * W;
     int a = std::max(0, (int)std::floor(xl)), b = std::min(W - 1, (int)std::ceil(xr));
-    float inv = 1.0f / (xr - xl);
-    for (int px = a; px <= b; px++) {
-        float u = ((float)px + 0.5f - xl) * inv;
-        if (u < 0.0f || u > 1.0f) continue;
-        themeBlend(row[px], themeSample(s, u, v), fade256);
+    // u en 16.16 : position dans le niveau choisi
+    const float scale = (float)(L.w - 1) / (xr - xl);
+    int64_t uFix = (int64_t)((((float)a + 0.5f - xl) * scale) * 65536.0f);
+    const int64_t du = (int64_t)(scale * 65536.0f);
+    const int64_t uMax = (int64_t)(L.w - 1) << 16;
+    for (int px = a; px <= b; px++, uFix += du) {
+        if (uFix < 0 || uFix > uMax) continue;
+        int ix = (int)(uFix >> 16);
+        int ix1 = std::min(ix + 1, L.w - 1);
+        uint32_t fx = (uint32_t)((uFix >> 8) & 0xFF);
+        themeBlend(row[px], themeLerp4(themeLerp4(r0[ix], r0[ix1], fx), themeLerp4(r1[ix], r1[ix1], fx), fy), fade256);
     }
 }
 
@@ -307,35 +488,30 @@ static void themeDrawBeatLine(uint32_t* fb, const ThemeSheet& s, float xl, float
 }
 
 // Jauge de rock du theme : cadran (rouge / jaune / vert selon la forme) + aiguille qui pivote.
-// cx, topY : centre horizontal et haut du cadran ; width : largeur du cadran a l'ecran ; rock01 : 0..1.
-// Renvoie faux si le theme n'a pas de cadran (la jauge Studio est alors dessinee).
 static bool themeDrawRockMeter(uint32_t* fb, float cx, float topY, float width, float rock01) {
-    if (!g_noteTheme.loaded) return false;
+    const NoteTheme& t = TH(TE_ROCK);
     int face = rock01 < 0.30f ? 0 : (rock01 < 0.55f ? 1 : 2);
-    const ThemeSheet& f = g_noteTheme.rockFace[face].ok() ? g_noteTheme.rockFace[face]
-                        : (g_noteTheme.rockFace[1].ok() ? g_noteTheme.rockFace[1] : g_noteTheme.rockFace[2]);
+    const ThemeSheet& f = t.rockFace[face].ok() ? t.rockFace[face] : (t.rockFace[1].ok() ? t.rockFace[1] : t.rockFace[2]);
     if (!f.ok()) return false;
-    float scale = width / (float)f.w[0];
-    float height = f.h[0] * scale;
-    drawThemeCell(fb, f, 1, 1, 0, 0, cx, topY + height * 0.5f, width);
-    // Aiguille : pivot au centre de rock_arr.png, place a 70 % de la hauteur du cadran ;
-    // longueur ramenee a ~47 % de la largeur du cadran ; angle de -65 deg (vide) a +65 deg (plein)
-    const ThemeSheet& n = g_noteTheme.rockNeedle;
+    float height = f.h0() * (width / (float)f.w0());
+    drawThemeCellExact(fb, f, 1, 1, 0, 0, cx, topY + height * 0.5f, width);
+    // Aiguille : pivot au centre de rock_arr.png, a 70 % de la hauteur du cadran, longueur ~47 % de sa largeur,
+    // angle de -65 deg (vide) a +65 deg (plein)
+    const ThemeSheet& n = t.rockNeedle;
     if (!n.ok()) return true;
     float pivX = cx, pivY = topY + height * 0.70f;
-    float nScale = (width * 0.47f) / (n.h[0] * 0.5f);
+    float nScale = (width * 0.47f) / (n.h0() * 0.5f);
     float ang = (-65.0f + 130.0f * std::clamp(rock01, 0.0f, 1.0f)) * 3.14159265f / 180.0f;
     float ca = std::cos(ang), sa = std::sin(ang);
-    float halfW = n.w[0] * 0.5f * nScale, halfH = n.h[0] * 0.5f * nScale;
+    float halfW = n.w0() * 0.5f * nScale, halfH = n.h0() * 0.5f * nScale;
     int r = (int)std::ceil(std::sqrt(halfW * halfW + halfH * halfH)) + 2;
     for (int py = std::max(0, (int)pivY - r); py <= std::min(H - 1, (int)pivY + r); py++) {
         uint32_t* row = fb + (size_t)py * W;
         for (int px = std::max(0, (int)pivX - r); px <= std::min(W - 1, (int)pivX + r); px++) {
-            // Rotation inverse : pixel ecran -> position dans l'image de l'aiguille
             float dx = (float)px + 0.5f - pivX, dy = (float)py + 0.5f - pivY;
             float lx = ( dx * ca + dy * sa) / nScale;
             float ly = (-dx * sa + dy * ca) / nScale;
-            float u = (lx + n.w[0] * 0.5f) / (float)n.w[0], v = (ly + n.h[0] * 0.5f) / (float)n.h[0];
+            float u = (lx + n.w0() * 0.5f) / (float)n.w0(), v = (ly + n.h0() * 0.5f) / (float)n.h0();
             if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f) continue;
             themeBlend(row[px], themeSample(n, u, v), 256);
         }
@@ -343,65 +519,63 @@ static bool themeDrawRockMeter(uint32_t* fb, float cx, float topY, float width, 
     return true;
 }
 
-// Jauge de Star Power du theme : 6 lampes (splight.png : eteinte / chargee / active) le long du rail droit.
-// cxAt(y) donne le centre de la jauge a la hauteur y ; top / bot : bornes verticales.
+// Jauge de Star Power du theme : 6 lampes (splight.png : eteinte / chargee / active) le long du rail droit
 template <typename CxFn>
 static bool themeDrawSpLights(uint32_t* fb, CxFn cxAt, float top, float bot, float sp01, bool active) {
-    if (!g_noteTheme.loaded || !g_noteTheme.spLight.ok()) return false;
-    const ThemeSheet& s = g_noteTheme.spLight;
+    const NoteTheme& t = TH(TE_SP);
+    if (!t.spLight.ok()) return false;
+    const ThemeSheet& s = t.spLight;
     float seg = (bot - top) / 6.0f;
-    float cellAspect = (float)s.h[0] / ((float)s.w[0] / 3.0f);   // hauteur / largeur d'une lampe
+    float cellAspect = (float)s.h0() / ((float)s.w0() / 3.0f);
     float w = std::min(seg / cellAspect * 1.05f, 34.0f);
     for (int i = 0; i < 6; i++) {
         float cy = bot - (i + 0.5f) * seg;
         bool lit = sp01 * 6.0f >= (float)i + 0.5f;
-        int frame = lit ? (active ? 2 : 1) : 0;
-        drawThemeCell(fb, s, 3, 1, frame, 0, cxAt(cy), cy, w);
+        drawThemeCellExact(fb, s, 3, 1, lit ? (active ? 2 : 1) : 0, 0, cxAt(cy), cy, w);
     }
     return true;
 }
 
-// Multiplicateur du theme : boitier (rockmeter.png) et tube lumineux (mult.png, 8 cases verticales :
-// x1, x2, x3, x4, puis x2, x4, x6, x8 pendant la Star Power) place dans l'anneau du boitier.
+// Multiplicateur du theme : boitier (rockmeter.png, si c'est un boitier a anneau) et tube lumineux
+// (mult.png, 8 cases : x1, x2, x3, x4, puis x2, x4, x6, x8 pendant la Star Power)
 static bool themeDrawMultiplier(uint32_t* fb, float cx, float cy, int mult, bool spActive) {
-    if (!g_noteTheme.loaded || !g_noteTheme.multTubes.ok()) return false;
-    int idx;
-    if (spActive) idx = mult >= 8 ? 7 : mult >= 6 ? 6 : mult >= 4 ? 5 : 4;
-    else          idx = std::clamp(mult, 1, 4) - 1;
+    const NoteTheme& t = TH(TE_MULT);
+    if (!t.multTubes.ok()) return false;
+    int idx = spActive ? (mult >= 8 ? 7 : mult >= 6 ? 6 : mult >= 4 ? 5 : 4) : std::clamp(mult, 1, 4) - 1;
     float tubeCx = cx, tubeCy = cy, tubeW = 92.0f;
-    const ThemeSheet& hs = g_noteTheme.multHousing;
-    if (hs.ok()) {
-        // Boitier de 150 px de large ; anneau centre a (47,5 %, 58,5 %) de l'image, 62 % de sa largeur
-        float hw = 150.0f, hh = hw * (float)hs.h[0] / (float)hs.w[0];
-        drawThemeCell(fb, hs, 1, 1, 0, 0, cx, cy, hw);
+    const ThemeSheet& hs = t.multHousing;
+    // Le boitier a anneau (Guitar Hero III) est presque carre ; les panneaux de score (GH I / II) ne servent pas ici
+    bool housing = hs.ok() && std::fabs((float)hs.h0() / hs.w0() - 0.97f) < 0.05f;
+    if (housing) {
+        float hw = 150.0f, hh = hw * (float)hs.h0() / (float)hs.w0();
+        drawThemeCellExact(fb, hs, 1, 1, 0, 0, cx, cy, hw);
         tubeCx = cx + (0.475f - 0.5f) * hw;
         tubeCy = cy + (0.585f - 0.5f) * hh;
         tubeW = hw * 0.62f;
     }
-    drawThemeCell(fb, g_noteTheme.multTubes, 1, 8, 0, idx, tubeCx, tubeCy, tubeW);
+    drawThemeCellExact(fb, t.multTubes, 1, 8, 0, idx, tubeCx, tubeCy, tubeW);
     return true;
 }
 
-// Flamme du theme au-dessus d'un bouton touche : animation sur fond noir (ajout de lumiere),
-// base de la flamme posee sur baseY. age : 0 .. 0,38 s.
+// Flamme du theme au-dessus d'un bouton touche : animation sur fond noir (ajout de lumiere). age : 0 .. 0,38 s.
 static bool themeDrawHitFlame(uint32_t* fb, float cx, float baseY, float laneW, double age) {
-    if (!g_noteTheme.loaded || !g_noteTheme.flameAnim.ok()) return false;
-    const ThemeSheet& s = g_noteTheme.flameAnim;
-    int frames = std::max(1, (int)std::lround((double)s.w[0] / (s.h[0] * 0.5)));   // cases de 1 x 2
+    const NoteTheme& t = TH(TE_FLAMES);
+    if (!t.flameAnim.ok()) return false;
+    const ThemeSheet& s = t.flameAnim;
+    int frames = std::max(1, (int)std::lround((double)s.w0() / (s.h0() * 0.5)));   // cases de 1 x 2
     int f = std::clamp((int)(age / 0.38 * frames), 0, frames - 1);
     float w = laneW * 0.95f;
-    float h = w * (float)s.h[0] / ((float)s.w[0] / frames);
-    drawThemeCell(fb, s, frames, 1, f, 0, cx, baseY - h * 0.5f + h * 0.12f, w, 0.0f, true);
+    float h = w * (float)s.h0() / ((float)s.w0() / frames);
+    drawThemeCellExact(fb, s, frames, 1, f, 0, cx, baseY - h * 0.5f + h * 0.12f, w, 0.0f, true);
     return true;
 }
 
-// Une ligne de trainee de note tenue avec la texture du theme (k : 0 ratee, 1..5 cordes, 6 Star Power).
+// Une ligne de trainee de note tenue (k : 0 ratee, 1..5 cordes, 6 Star Power).
 // endV : 0 pour le corps, sinon position (0..1) dans l'embout arrondi du bout de la trainee.
 static bool themeTailRow(uint32_t* fb, int k, int y, float xl, float xr, float endV) {
-    if (!g_noteTheme.loaded || k < 0 || k > 6 || !g_noteTheme.tail[k].ok()) return false;
-    if (endV > 0.0f && g_noteTheme.tailEnd[k].ok())
-        themeDrawRowStrip(fb, g_noteTheme.tailEnd[k], y, xl, xr, 1.0f - endV, 256);   // embout retourne : arrondi vers le haut
-    else
-        themeDrawRowStrip(fb, g_noteTheme.tail[k], y, xl, xr, 0.5f, 256);
+    const NoteTheme& t = TH(TE_TAILS);
+    if (k < 0 || k > 6 || !t.tail[k].ok()) return false;
+    if (endV > 0.0f && t.tailEnd[k].ok()) themeDrawRowStrip(fb, t.tailEnd[k], y, xl, xr, 1.0f - endV, 256);
+    else themeDrawRowStrip(fb, t.tail[k], y, xl, xr, 0.5f, 256);
     return true;
 }

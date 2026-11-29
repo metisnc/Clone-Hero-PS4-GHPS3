@@ -2296,8 +2296,9 @@ static void buildStageCaches(const char* songBgPath = nullptr, int theme = 0) {
             uint32_t* row = fb + (size_t)y * W;
 
             // Theme de notes avec rails / cordes : ils remplacent ceux dessines par le jeu
-            const bool themeRails   = g_noteTheme.loaded && g_noteTheme.sideBars.ok();
-            const bool themeStrings = g_noteTheme.loaded && g_noteTheme.centerLines.ok();
+            const NoteTheme& trackTheme = TH(TE_TRACK);
+            const bool themeRails   = trackTheme.sideBars.ok();
+            const bool themeStrings = trackTheme.centerLines.ok();
             if (!themeRails) {
             // Soft outer neon atmospheric glow outside the physical highway rails
             int glowOutW = std::max(4, (int)(5 + 8 * pClamped));
@@ -2434,13 +2435,13 @@ static void buildStageCaches(const char* songBgPath = nullptr, int theme = 0) {
                 }
             }
             // Cordes du theme, etirees sur la largeur de la piste
-            if (themeStrings) themeDrawRowStrip(fb, g_noteTheme.centerLines, y, x0f, x0f + curWf, vTex, horizonFade256);
+            if (themeStrings) themeDrawRowStrip(fb, trackTheme.centerLines, y, x0f, x0f + curWf, vTex, horizonFade256);
             // Rails du theme : l'image couvre la piste et ses 2 rails ; les rails (2,6 % de chaque cote)
             // sont places juste a l'exterieur de la piste
             if (themeRails) {
-                float f = g_noteTheme.sideBarsEdge;
+                float f = trackTheme.sideBarsEdge;
                 float R = curWf / std::max(0.2f, 1.0f - 2.0f * f);
-                themeDrawRowStrip(fb, g_noteTheme.sideBars, y, x0f - f * R, x0f + curWf + f * R, vTex, horizonFade256);
+                themeDrawRowStrip(fb, trackTheme.sideBars, y, x0f - f * R, x0f + curWf + f * R, vTex, horizonFade256);
             }
         }
 
@@ -4775,7 +4776,7 @@ static void saveUserSettings() {
     fprintf(f, "flub_sound=%d\n", g_flubSoundEnabled ? 1 : 0);
     fprintf(f, "bot_autoplay=%d\n", g_botAutoplay.load() ? 1 : 0);
     fprintf(f, "song_browser_style=%d\n", g_songBrowserStyle);
-    fprintf(f, "note_theme=%s\n", g_noteThemeSelected.c_str());
+    for (int e = 0; e < TE_COUNT; e++) fprintf(f, "theme_%s=%s\n", g_themeElemKeys[e], g_themeElemSel[e].c_str());
     fprintf(f, "show_lyrics=%d\n", g_showLyrics ? 1 : 0);
     for (int s = 0; s < NUM_COLOR_SLOTS; s++) {
         fprintf(f, "slot_h_%d=%d\n", s, g_themeSlotH[s]);
@@ -4838,8 +4839,11 @@ static void loadUserSettings() {
             if (idx >= 0 && idx < NUM_COLOR_SLOTS) g_themeSlotV[idx] = std::clamp(val, 0, 100);
         } else if (k == "show_lyrics") {
             g_showLyrics = (val != 0);
-        } else if (k == "note_theme") {
-            g_noteThemeSelected = vStr;
+        } else if (k == "note_theme") {   // ancien reglage unique : tous les elements
+            for (int e = 0; e < TE_COUNT; e++) g_themeElemSel[e] = vStr;
+        } else if (k.rfind("theme_", 0) == 0) {
+            for (int e = 0; e < TE_COUNT; e++)
+                if (k == std::string("theme_") + g_themeElemKeys[e]) g_themeElemSel[e] = vStr;
         } else if (k.rfind("lane_mask_", 0) == 0) {
             int idx = atoi(k.c_str() + 10);
             if (idx >= 0 && idx < 6 && val > 0) g_laneMasks[idx].store(val);
@@ -4849,7 +4853,7 @@ static void loadUserSettings() {
     recomputeThemeColorsFromHsv();
     // Theme de notes enregistre : charge ses planches (retour au rendu Studio si le dossier a disparu)
     scanNoteThemes();
-    if (!g_noteThemeSelected.empty()) selectNoteTheme(std::string(g_noteThemeSelected));
+    applyThemeSelections();
 }
 
 static std::atomic<bool> g_catalogDirty{false};
@@ -6024,7 +6028,7 @@ int main() {
                 ensureMenuBackdropVideoOpen(false);
             }
 
-            const int subMenuCounts[6] = { 7, 6, 5, 9, 11, 0 };
+            const int subMenuCounts[6] = { 7, 6, 13, 9, 11, 0 };
             int curSubMenuRows = subMenuCounts[g_settingsSubMenu];
             int totalBgDropdownItems = getBackgroundDropdownCount();
 
@@ -6403,27 +6407,35 @@ int main() {
                             buildStageCaches(nullptr, fretboardTheme);
                             saveUserSettings();
                         }
-                    } else if (settingsCursor == 3) { // 4. Style des notes : Studio ou un theme de /data/GH/themes
-                        if ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) || stickX != 0) {
-                            scanNoteThemes();
-                            int n = (int)g_noteThemeNames.size() + 1;   // 0 = Studio
-                            int cur = 0;
-                            for (int t = 0; t < (int)g_noteThemeNames.size(); t++)
-                                if (g_noteThemeNames[t] == g_noteThemeSelected) cur = t + 1;
-                            int delta = ((pressed & ORBIS_PAD_BUTTON_LEFT) || stickX < 0) ? n - 1 : 1;
-                            int next = (cur + delta) % n;
-                            bool ok = selectNoteTheme(next == 0 ? std::string() : g_noteThemeNames[next - 1]);
-                            buildStageCaches(nullptr, fretboardTheme);
-                            saveUserSettings();
-                            scanBannerTimer = 120;
-                            if (n == 1) snprintf(scanBannerText, sizeof(scanBannerText), "No theme found in /data/GH/themes");
-                            else if (!ok) snprintf(scanBannerText, sizeof(scanBannerText), "This theme could not be loaded");
-                            else scanBannerTimer = 0;
-                        }
-                    } else if (settingsCursor == 4) { // 5. Paroles affichees ou non
+                    } else if (settingsCursor == 3) { // 4. Paroles affichees ou non
                         if ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) || stickX != 0) {
                             g_showLyrics = !g_showLyrics;
                             saveUserSettings();
+                        }
+                    } else if (settingsCursor >= 4 && settingsCursor <= 4 + TE_COUNT) {
+                        // 5. Theme complet (tous les elements) ; 6..13. un element : Studio ou un theme qui le fournit
+                        if ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) || stickX != 0) {
+                            scanNoteThemes();
+                            const int elem = settingsCursor - 5;            // -1 = theme complet
+                            std::vector<std::string> opts(1, std::string());  // 0 = Studio
+                            for (size_t t = 0; t < g_noteThemeNames.size(); t++)
+                                if (elem < 0 || (g_noteThemeElemMask[t] & (1u << elem))) opts.push_back(g_noteThemeNames[t]);
+                            std::string curName = elem >= 0 ? g_themeElemSel[elem] : g_themeElemSel[TE_NOTES];
+                            if (elem < 0)   // theme complet : "personnalise" si les elements different -> on repart de Studio
+                                for (int e = 1; e < TE_COUNT; e++) if (g_themeElemSel[e] != curName && !g_themeElemSel[e].empty()) curName.clear();
+                            int cur = 0;
+                            for (size_t t = 0; t < opts.size(); t++) if (opts[t] == curName) cur = (int)t;
+                            int n = (int)opts.size();
+                            int delta = ((pressed & ORBIS_PAD_BUTTON_LEFT) || stickX < 0) ? n - 1 : 1;
+                            int next = (cur + delta) % n;
+                            if (elem < 0) selectAllThemeElems(opts[next]);
+                            else selectThemeElem(elem, opts[next]);
+                            if (elem < 0 || elem == TE_TRACK) buildStageCaches(nullptr, fretboardTheme);
+                            saveUserSettings();
+                            if (n == 1) {
+                                scanBannerTimer = 120;
+                                snprintf(scanBannerText, sizeof(scanBannerText), "No theme found in /data/GH/themes");
+                            }
                         }
                     }
                 }
@@ -6634,8 +6646,8 @@ int main() {
                 } else {
                     settingsCursor = 0;
                 }
-                int rowPitch = (curSubMenuRows > 8) ? 68 : 74;
-                int rowH     = (curSubMenuRows > 8) ? 58 : 64;
+                int rowPitch = (curSubMenuRows > 11) ? 62 : (curSubMenuRows > 8) ? 68 : 74;
+                int rowH     = (curSubMenuRows > 11) ? 54 : (curSubMenuRows > 8) ? 58 : 64;
 
                 // Render Rows for Active Sub-Menu : dessin redirige vers l'interface Studio (ui_studio.h)
 #define drawTextHD(fb_, x_, y_, s_, ...) uiSettingsLabel(fb_, x_, y_, s_, isSel)
@@ -6733,15 +6745,17 @@ int main() {
                         }
                     }
                     // TAB 2: HIGHWAYS & SKINS
-                    else if (g_settingsSubMenu == 2 && r < 5) {
+                    else if (g_settingsSubMenu == 2 && r < 5 + TE_COUNT) {
                         const char* hwyLabels[5] = {
                             "1. Fretboard Highway Skin (21 Custom Skins)",
                             "2. Auto-Randomize Highway Every Song",
                             "3. Highway Surface Transparency",
-                            "4. Note style",
-                            "5. Lyrics"
+                            "4. Lyrics",
+                            "5. Game theme (all elements)"
                         };
-                        drawTextHD(fb, labelX, textY, hwyLabels[r], isSel ? C(255, 255, 255) : C(195, 208, 226), false, 640);
+                        // Lignes d'elements : libelle en retrait (" - Notes", " - Star Power"...)
+                        std::string elemLabel = r >= 5 ? std::string("  ") + hdTr(g_themeElemLabels[r - 5]) : std::string();
+                        drawTextHD(fb, labelX, textY, r < 5 ? hwyLabels[r] : elemLabel.c_str(), isSel ? C(255, 255, 255) : C(195, 208, 226), false, 640);
 
                         if (r == 0) {
                             char themeVal[96];
@@ -6754,11 +6768,21 @@ int main() {
                             drawTextHDRight(fb, 1334, textY, (fretboardTheme == 5) ? "< TRANSLUCENT GLASS (80%) >" : "< SOLID ASPHALT (100%) >",
                                             g_themeTrimPrimary, false, 560);
                         } else if (r == 3) {
-                            std::string styleVal = "< " + (g_noteThemeSelected.empty() ? std::string(hdTr("Studio (built-in)")) : g_noteThemeSelected) + " >";
-                            drawTextHDRight(fb, 1334, textY, styleVal.c_str(), g_themeTrimSecondary, false, 560);
-                        } else if (r == 4) {
                             drawTextHDRight(fb, 1334, textY, g_showLyrics ? "< SHOWN >" : "< HIDDEN >",
                                             g_showLyrics ? C(52, 211, 153) : C(148, 163, 184), false, 560);
+                        } else {
+                            // Theme complet : nom commun, "Personnalise" si les elements different, Studio si aucun
+                            std::string v;
+                            if (r == 4) {
+                                bool same = true;
+                                for (int e = 1; e < TE_COUNT; e++) if (g_themeElemSel[e] != g_themeElemSel[0]) same = false;
+                                v = !same ? std::string(hdTr("Custom")) : g_themeElemSel[0];
+                            } else {
+                                v = g_themeElemSel[r - 5];
+                            }
+                            if (v.empty()) v = hdTr("Studio (built-in)");
+                            std::string val = "< " + v + " >";
+                            drawTextHDRight(fb, 1334, textY, val.c_str(), g_themeTrimSecondary, false, 560);
                         }
                     }
                     // TAB 3: AUDIO & CALIBRATION
@@ -9169,8 +9193,9 @@ int main() {
             int curW = TOP_W + (int)((BOT_W - TOP_W) * fp);
             int curX0 = (W - curW) / 2;
             float curYf = (float)(HORIZON_Y + (HIT_Y - HORIZON_Y) * fp);
-            if (g_noteTheme.loaded) {
-                const ThemeSheet& bs = (bIdx % 8 == 0) ? g_noteTheme.bpmMeasure : (bIdx % 2 == 0) ? g_noteTheme.bpmBeat : g_noteTheme.bpmHalf;
+            if (themeElemOn(TE_TRACK)) {
+                const NoteTheme& tt = TH(TE_TRACK);
+                const ThemeSheet& bs = (bIdx % 8 == 0) ? tt.bpmMeasure : (bIdx % 2 == 0) ? tt.bpmBeat : tt.bpmHalf;
                 if (bs.ok()) {
                     float th = (bIdx % 8 == 0) ? 3.0f + 4.0f * (float)fp : 2.0f + 3.0f * (float)fp;
                     int al = (bIdx % 8 == 0) ? 170 : (bIdx % 2 == 0) ? 110 : 60;

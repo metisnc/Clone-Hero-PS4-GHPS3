@@ -216,7 +216,6 @@ static const TrEntry g_trFr[] = {
     { "1. Fretboard Highway Skin (21 Custom Skins)", "1. Apparence de la piste" },
     { "2. Auto-Randomize Highway Every Song", "2. Piste au hasard à chaque morceau" },
     { "3. Highway Surface Transparency", "3. Transparence de la piste" },
-    { "4. Note style", "4. Style des notes" },
     { "ON (RANDOM PER SONG)", "ACTIVÉ (AU HASARD)" },
     { "OFF (KEEP SELECTED)", "DÉSACTIVÉ (PISTE CHOISIE)" },
     { "TRANSLUCENT GLASS (80%)", "VERRE TRANSLUCIDE (80 %)" },
@@ -766,9 +765,18 @@ static const TrEntry g_trFr[] = {
     { "Studio (built-in)", "Studio (intégré)" },
     { "No theme found in /data/GH/themes", "Aucun thème dans /data/GH/themes" },
     { "This theme could not be loaded", "Ce thème n'a pas pu être chargé" },
-    { "5. Lyrics", "5. Paroles" },
+    { "4. Lyrics", "4. Paroles" },
     { "< SHOWN >", "< AFFICHÉES >" },
     { "< HIDDEN >", "< MASQUÉES >" },
+    { "5. Game theme (all elements)", "5. Thème de jeu (tous les éléments)" },
+    { "Custom", "Personnalisé" },
+    { "Notes", "Notes" },
+    { "Fret buttons", "Boutons de frettes" },
+    { "Rails, strings and beat lines", "Rails, cordes et mesures" },
+    { "Rock meter", "Jauge de rock" },
+    { "Multiplier", "Multiplicateur" },
+    { "Hit flames", "Flammes" },
+    { "Sustain tails", "Traînées des notes tenues" },
 };
 
 #endif // LANG_FR_H
