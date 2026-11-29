@@ -23,10 +23,20 @@ jobs:
           sudo apt-get install -y build-essential clang lld llvm python3 curl unzip python3-pil fonts-dejavu-core
           clang --version
           # OpenOrbis PkgTool.Core (.NET Core 3.1) needs OpenSSL 1.1, which Ubuntu 24.04 no longer ships
-          POOL="http://security.ubuntu.com/ubuntu/pool/main/o/openssl/"
-          DEB="$(curl -fsSL "$POOL" | grep -oE 'libssl1\.1_1\.1\.1f-1ubuntu2[^"]*_amd64\.deb' | sort -V | tail -n 1)"
-          echo "Installing $DEB"
-          curl -fsSL "$POOL$DEB" -o /tmp/libssl1.1.deb
+          # Plusieurs miroirs : security.ubuntu.com ne repond pas toujours depuis les runners GitHub
+          CURL="curl -fsSL --connect-timeout 20 --max-time 120 --retry 3 --retry-delay 5"
+          for POOL in \
+            "http://azure.archive.ubuntu.com/ubuntu/pool/main/o/openssl/" \
+            "http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/" \
+            "http://security.ubuntu.com/ubuntu/pool/main/o/openssl/" \
+            "http://mirrors.kernel.org/ubuntu/pool/main/o/openssl/"; do
+            DEB="$($CURL "$POOL" | grep -oE 'libssl1\.1_1\.1\.1f-1ubuntu2[^"]*_amd64\.deb' | sort -V | tail -n 1)" || DEB=""
+            if [ -n "$DEB" ] && $CURL "$POOL$DEB" -o /tmp/libssl1.1.deb; then
+              echo "Installing $DEB from $POOL"
+              break
+            fi
+            echo "Mirror failed: $POOL"
+          done
           sudo dpkg -i /tmp/libssl1.1.deb
 
       - name: Generate UI fonts (font_ui.h)
