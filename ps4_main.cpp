@@ -5420,8 +5420,9 @@ static void drawThemeElemPreviewInner(uint32_t* fb, int x, int y, int w, int h, 
         // Theme de jeu : mini-partie en boucle avec tous les elements choisis (decor, piste, notes, trainee,
         // boutons, hit effect, jauges, multiplicateur)
         // 2. Piste en perspective
-        const float top = y + 46.0f, hitY = y + h - 58.0f;
-        const float topW = w * 0.30f, botW = w * 0.74f;
+        const float k = w / 1920.0f;                       // ecran de jeu (1920 x 1080) -> cadre
+        const float top = y + HORIZON_Y * k, hitY = y + HIT_Y * k;
+        const float topW = TOP_W * k, botW = BOT_W * k;
         auto widthAt = [&](float p) { return topW + (botW - topW) * p; };
         auto yAt = [&](float p) { return top + (hitY - top) * p; };
         auto laneAt = [&](int l, float p) { return cx + ((l + 0.5f) / 5.0f - 0.5f) * widthAt(p); };
@@ -5436,7 +5437,7 @@ static void drawThemeElemPreviewInner(uint32_t* fb, int x, int y, int w, int h, 
             if (s_key != kb || s_bg.size() != (size_t)w * h) {
             // 1. Decor : vignette du decor de scene du theme, sinon degrade sombre
             drawThemeElemPreview(fb, x, y, w, h, 1 + TE_STAGE);
-                for (int py = (int)top; py <= (int)hitY + 24 && py < y + h - 8; py++) {
+                for (int py = (int)top; py < y + h; py++) {
                 float p = (py - top) / (hitY - top);
                 float wd = widthAt(p), xl = cx - wd * 0.5f, v = std::clamp(p, 0.0f, 1.0f);
                 for (int px = (int)xl; px < (int)(xl + wd); px++) blendPx(fb, px, py, C(24, 22, 30), 235);
@@ -5516,14 +5517,13 @@ static void drawThemeElemPreviewInner(uint32_t* fb, int x, int y, int w, int h, 
         }
         // 6. Jauges et multiplicateur
         float rock = 0.55f + 0.35f * (float)sin(t * 0.7), sp = 0.5f + 0.5f * (float)sin(t * 0.5);
-        const float kx = w / 1920.0f, ky = h / 1080.0f;   // ecran de jeu -> cadre de l'apercu
-        float mrcx = x + 52.0f, mrtop = y + h * 0.50f, mrw = 88.0f;
-        if (themeScreenOf(TE_ROCK).hasRock) {
-            float c = 0, tp = 0, wd = 0;
+        float mrcx, mrtop, mrw;
+        {
+            float eP = (790.0f - (float)HORIZON_Y) / (float)(HIT_Y - HORIZON_Y);
+            float le = 960.0f - ((float)TOP_W + (float)(BOT_W - TOP_W) * eP) * 0.5f - (9.0f + 22.0f * eP);
+            float c = le - 130.0f, tp = 700.0f, wd = 220.0f;
             themeRockPlace(c, tp, wd);
-            float bot = themeScreenOf(TE_ROCK).rockBottom;
-            mrcx = x + c * kx; mrw = wd * kx * 1.25f;
-            mrtop = y + bot * ky - (bot - tp) / wd * mrw;
+            mrcx = x + c * k; mrtop = y + tp * k; mrw = wd * k;
         }
         g_themeRockCx = mrcx; g_themeRockTop = mrtop; g_themeRockW = mrw;
         if (!themeDrawRockMeter(fb, mrcx, mrtop, mrw, rock)) {
@@ -5544,22 +5544,27 @@ static void drawThemeElemPreviewInner(uint32_t* fb, int x, int y, int w, int h, 
                 double sp01 = fmod(t * 0.15, 1.0);
                 int sc0 = 12000 + (int)(t * 2150.0) % 880000, st = 2 + (int)fmod(t * 0.15, 4.0);
                 const ThemeScreen& ss = themeScreenOf(TE_SCORE);
-                if (ss.hasScore)   // place d'origine du theme, ramenee au cadre
-                    themeDrawScoreHud(fb, x + ss.scoreX * kx, y + ss.scoreY * ky, kx * 1.25f, sc0, std::min(4, 1 + combo / 10),
+                if (ss.hasScore)   // place d'origine du theme
+                    themeDrawScoreHud(fb, x + ss.scoreX * k, y + ss.scoreY * k, k, sc0, std::min(4, 1 + combo / 10),
                                       combo, combo >= 30 ? 10 : combo % 10, st, sp01, false, ss.scoreDown ? 2 : 1);
-                else {
-                    float sc = std::min(0.34f, (h * 0.44f) / sh);
-                    themeDrawScoreHud(fb, x + 14.0f + sw * sc, y + 12.0f + sh * sc, sc, sc0, std::min(4, 1 + combo / 10),
+                else {             // place Studio en jeu : a gauche de la piste, au-dessus de la jauge de rock
+                    float scP = (540.0f - (float)HORIZON_Y) / (float)(HIT_Y - HORIZON_Y);
+                    float sr = 960.0f - ((float)TOP_W + (float)(BOT_W - TOP_W) * scP) * 0.5f - 36.0f;
+                    float sc = std::min(1.0f, std::min((686.0f - 40.0f) / sh, (sr - 24.0f) / sw));
+                    themeDrawScoreHud(fb, x + sr * k, y + 686.0f * k, sc * k, sc0, std::min(4, 1 + combo / 10),
                                       combo, combo >= 30 ? 10 : combo % 10, st, sp01);
                 }
             }
         }
         int m = 1 + (int)fmod(t * 0.5, 4.0);
-        if (!themeScoreShowsMult() && !themeDrawMultiplier(fb, x + w - 52.0f, y + 58.0f, m, false, 0.55f)) {
-            fillEllipseAA(fb, x + w - 46.0f, y + 46.0f, 28, 28, C(242, 248, 255));
-            fillEllipseAA(fb, x + w - 46.0f, y + 46.0f, 24, 24, C(6, 10, 22));
+        const float mp = (548.0f - (float)HORIZON_Y) / (float)(HIT_Y - HORIZON_Y);
+        const float orbX = 960.0f + ((float)TOP_W + (float)(BOT_W - TOP_W) * mp) * 0.5f + 82.0f;
+        if (!themeScoreShowsMult() && !themeDrawMultiplier(fb, x + (orbX + 10.0f) * k, y + 548.0f * k, m, false, k)) {
+            float orr = std::max(9.0f, 38.0f * k);
+            fillEllipseAA(fb, x + orbX * k, y + 548.0f * k, orr, orr, C(242, 248, 255));
+            fillEllipseAA(fb, x + orbX * k, y + 548.0f * k, orr - 2.0f, orr - 2.0f, C(6, 10, 22));
             char buf[8]; snprintf(buf, sizeof(buf), "x%d", m);
-            uiTextRaw(fb, x + w - 46, y + 46 - uiLineHeight(UIF_BODY_B) / 2, buf, C(255, 255, 255), UIF_BODY_B, UI_ALIGN_CENTER);
+            uiTextRaw(fb, (int)(x + orbX * k), (int)(y + 548.0f * k) - uiLineHeight(UIF_SMALL_B) / 2, buf, C(255, 255, 255), UIF_SMALL_B, UI_ALIGN_CENTER);
         }
         return;
     }
@@ -7415,9 +7420,12 @@ int main() {
                         // 2 en 1 : mini-partie avec tous les choix en haut, puis la ligne selectionnee
                         // (titre, explication courte et gros plan anime de l'element)
                         uiRoundRect(fb, px, py, pw, 770, 20, UI_SURF);
-                        drawThemeElemPreview(fb, px + 20, py + 20, pw - 40, 330, 0);
-                        drawStudioThemeHelp(fb, px, py + 372, pw, settingsCursor);
-                        if (settingsCursor > 0) drawThemeElemPreview(fb, px + 20, py + 556, pw - 40, 194, settingsCursor);
+                        const int miniH = (pw - 40) * 9 / 16;   // meme format que l'ecran de jeu
+                        drawThemeElemPreview(fb, px + 20, py + 20, pw - 40, miniH, 0);
+                        const int helpY = py + 20 + miniH + 24;
+                        drawStudioThemeHelp(fb, px, helpY, pw, settingsCursor);
+                        const int detY = helpY + 172;
+                        if (settingsCursor > 0) drawThemeElemPreview(fb, px + 20, detY, pw - 40, py + 750 - detY, settingsCursor);
                     } else if (g_settingsSubMenu == 2 || g_settingsSubMenu == 4) {
                         uiRoundRect(fb, px, py, pw, 770, 20, UI_SURF);
                         uiText(fb, px + 32, py + 28, g_settingsSubMenu == 2 ? "Highway" : "Fret test", UI_TEXT, UIF_BODY_B);
