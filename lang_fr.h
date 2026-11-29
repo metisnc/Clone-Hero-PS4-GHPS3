@@ -814,6 +814,8 @@ static const TrEntry g_trFr[] = {
     { "Studio: the built-in miss sound, no Star Power sound.", "Studio : le son de note ratée intégré, pas de son de Star Power." },
     { "Studio: your background videos. Themes: a random stage picture for each song.", "Studio : tes vidéos de fond. Thèmes : une image de scène au hasard à chaque morceau." },
     { "Works with Studio and with every theme.", "Fonctionne avec Studio comme avec tous les thèmes." },
+    { "Background videos", "Vidéos de fond" },
+    { "Heard during the song", "S'entend pendant le morceau" },
 };
 
 #endif // LANG_FR_H
