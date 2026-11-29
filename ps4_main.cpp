@@ -6397,8 +6397,15 @@ int main() {
                         }
                     } else if (settingsCursor == 2) { // 3. Highway Surface Transparency
                         if ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) || stickX != 0) {
-                            // Toggle between Solid and Translucent
-                            fretboardTheme = (fretboardTheme == 5) ? 0 : 5;
+                            // Opaque <-> transparente (piste 5) ; en revenant en opaque, on retrouve la piste choisie
+                            // avant (avant : toujours la piste 0, la piste perso etait perdue)
+                            static int s_highwayBeforeGlass = 0;
+                            if (fretboardTheme == 5) {
+                                fretboardTheme = (s_highwayBeforeGlass >= 0 && s_highwayBeforeGlass < numHighways() && s_highwayBeforeGlass != 5) ? s_highwayBeforeGlass : 0;
+                            } else {
+                                s_highwayBeforeGlass = fretboardTheme;
+                                fretboardTheme = 5;
+                            }
                             buildStageCaches(nullptr, fretboardTheme);
                             saveUserSettings();
                         }
