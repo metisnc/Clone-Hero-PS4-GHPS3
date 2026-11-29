@@ -29,6 +29,8 @@ struct NoteTheme {
     ThemeSheet sideBars, centerLines;              // rails et cordes de la piste (facultatifs)
     ThemeSheet bpmMeasure, bpmBeat, bpmHalf;       // barres de mesure, de temps et de demi-temps (facultatives)
     float sideBarsEdge = 0.026f;                   // largeur d'un rail dans side_bars.png (fraction de la largeur)
+    ThemeSheet rockFace[3];                        // jauge de rock : rock_low / rock_med / rock_hi.png (facultatives)
+    ThemeSheet rockNeedle;                         // aiguille : rock_arr.png (pivot au centre de l'image)
 };
 
 static std::vector<std::string> g_noteThemeNames;   // dossiers trouves dans /data/GH/themes
@@ -105,6 +107,10 @@ static bool selectNoteTheme(const std::string& name) {
     loadThemeSheet(base + "/bpm_measure.png", g_noteTheme.bpmMeasure);
     loadThemeSheet(base + "/bpm_beat.png", g_noteTheme.bpmBeat);
     loadThemeSheet(base + "/bpm_halfbeat.png", g_noteTheme.bpmHalf);
+    loadThemeSheet(base + "/rock_low.png", g_noteTheme.rockFace[0]);
+    loadThemeSheet(base + "/rock_med.png", g_noteTheme.rockFace[1]);
+    loadThemeSheet(base + "/rock_hi.png", g_noteTheme.rockFace[2]);
+    loadThemeSheet(base + "/rock_arr.png", g_noteTheme.rockNeedle);
     // Largeur reelle d'un rail : premiere colonne transparente au milieu de l'image en partant de la gauche
     if (sb) {
         const ThemeSheet& s = g_noteTheme.sideBars;
@@ -279,4 +285,41 @@ static void themeDrawBeatLine(uint32_t* fb, const ThemeSheet& s, float xl, float
         float v = ((float)y + 0.5f - yTop) / thick;
         themeDrawRowStrip(fb, s, y, xl, xr, std::clamp(v, 0.0f, 1.0f), (int)(alpha256 * std::min(1.0f, cov)));
     }
+}
+
+// Jauge de rock du theme : cadran (rouge / jaune / vert selon la forme) + aiguille qui pivote.
+// cx, topY : centre horizontal et haut du cadran ; width : largeur du cadran a l'ecran ; rock01 : 0..1.
+// Renvoie faux si le theme n'a pas de cadran (la jauge Studio est alors dessinee).
+static bool themeDrawRockMeter(uint32_t* fb, float cx, float topY, float width, float rock01) {
+    if (!g_noteTheme.loaded) return false;
+    int face = rock01 < 0.30f ? 0 : (rock01 < 0.55f ? 1 : 2);
+    const ThemeSheet& f = g_noteTheme.rockFace[face].ok() ? g_noteTheme.rockFace[face]
+                        : (g_noteTheme.rockFace[1].ok() ? g_noteTheme.rockFace[1] : g_noteTheme.rockFace[2]);
+    if (!f.ok()) return false;
+    float scale = width / (float)f.w[0];
+    float height = f.h[0] * scale;
+    drawThemeCell(fb, f, 1, 1, 0, 0, cx, topY + height * 0.5f, width);
+    // Aiguille : pivot au centre de rock_arr.png, place a 70 % de la hauteur du cadran ;
+    // longueur ramenee a ~47 % de la largeur du cadran ; angle de -65 deg (vide) a +65 deg (plein)
+    const ThemeSheet& n = g_noteTheme.rockNeedle;
+    if (!n.ok()) return true;
+    float pivX = cx, pivY = topY + height * 0.70f;
+    float nScale = (width * 0.47f) / (n.h[0] * 0.5f);
+    float ang = (-65.0f + 130.0f * std::clamp(rock01, 0.0f, 1.0f)) * 3.14159265f / 180.0f;
+    float ca = std::cos(ang), sa = std::sin(ang);
+    float halfW = n.w[0] * 0.5f * nScale, halfH = n.h[0] * 0.5f * nScale;
+    int r = (int)std::ceil(std::sqrt(halfW * halfW + halfH * halfH)) + 2;
+    for (int py = std::max(0, (int)pivY - r); py <= std::min(H - 1, (int)pivY + r); py++) {
+        uint32_t* row = fb + (size_t)py * W;
+        for (int px = std::max(0, (int)pivX - r); px <= std::min(W - 1, (int)pivX + r); px++) {
+            // Rotation inverse : pixel ecran -> position dans l'image de l'aiguille
+            float dx = (float)px + 0.5f - pivX, dy = (float)py + 0.5f - pivY;
+            float lx = ( dx * ca + dy * sa) / nScale;
+            float ly = (-dx * sa + dy * ca) / nScale;
+            float u = (lx + n.w[0] * 0.5f) / (float)n.w[0], v = (ly + n.h[0] * 0.5f) / (float)n.h[0];
+            if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f) continue;
+            themeBlend(row[px], themeSample(n, u, v), 256);
+        }
+    }
+    return true;
 }

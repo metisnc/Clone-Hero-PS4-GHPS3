@@ -1440,6 +1440,8 @@ static void drawHsvColorSquareCard(uint32_t* fb, int cardX, int cardY, int cardW
 //   - Overlapping 5-pointed Gold Star rating badge with smooth vertical fill
 //   - Attached lower compartment with Multiplier (1x..8x), 10-note streak progress
 //     arc/dots, Full Combo (FC) gold crown ring, and 4-cell digital combo odometer
+#include "note_themes.h"   // themes : notes, boutons, rails, cordes, jauge de rock (/data/GH/themes)
+
 // Centre, valeur et couleur de la bulle du multiplicateur (le texte est dessine dans ui_studio.h)
 static int g_multOrbCx = 0, g_multOrbCy = 0, g_multOrbValue = 1;
 static uint32_t g_multOrbGlow = 0;
@@ -1542,7 +1544,12 @@ static void drawCloneHeroScoreBoxHUD(uint32_t* fb, const Game& g, const Chart& c
         float rock = std::clamp(s_smoothRock / 100.0f, 0.0f, 1.0f);
         uint32_t fc = (s_smoothRock < 30.0f) ? C(239, 68, 68) : (s_smoothRock < 55.0f) ? C(250, 204, 21) : C(16, 185, 129);
         uint32_t hc = (s_smoothRock < 30.0f) ? C(254, 202, 202) : (s_smoothRock < 55.0f) ? C(254, 249, 195) : C(167, 243, 208);
-        drawGauge(false, rock, fc, hc, 0.0f, 0, s_smoothRock < 30.0f ? beatPulse : 0.0f);
+        // Theme avec cadran de rock (rock_low / med / hi + aiguille) : il remplace la capsule de gauche,
+        // a gauche de la piste, a hauteur des notes proches
+        float edgeP = (790.0f - (float)HORIZON_Y) / (float)(HIT_Y - HORIZON_Y);
+        float leftEdge = (float)W * 0.5f - ((float)TOP_W + (float)(BOT_W - TOP_W) * edgeP) * 0.5f - (9.0f + 22.0f * edgeP);
+        if (!themeDrawRockMeter(fb, leftEdge - 130.0f, 700.0f, 220.0f, rock))
+            drawGauge(false, rock, fc, hc, 0.0f, 0, s_smoothRock < 30.0f ? beatPulse : 0.0f);
     }
     // Jauge de Star Power
     double spPct = std::clamp((double)s_smoothSp / 100.0, 0.0, 1.0);
@@ -2168,7 +2175,6 @@ static bool loadBackgroundToFb(uint32_t* fb, const std::string& path) {
     return true;
 }
 
-#include "note_themes.h"   // themes de notes, boutons, rails et cordes (/data/GH/themes)
 
 static void buildStageCaches(const char* songBgPath = nullptr, int theme = 0) {
     theme = ((theme % numHighways()) + numHighways()) % numHighways();
