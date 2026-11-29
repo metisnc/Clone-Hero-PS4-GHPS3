@@ -1758,7 +1758,7 @@ static void drawCloneHeroScoreBoxHUD(uint32_t* fb, const Game& g, const Chart& c
     fillEllipseAA(fb, orbCx, orbCy, orbR - 8.2f, orbR - 8.2f, C(6, 10, 22), 255);
     // Inner colored lower crescent reflection + top glass specular highlight
     fillEllipseAA(fb, orbCx, orbCy + 9.0f, orbR - 10.5f, (orbR - 10.5f) * 0.65f, multOrbCol, 175);
-    fillEllipseAA(fb, orbCx - 7.5f, orbCy - 13.0f, 15.0f, 8.0f, C(255, 255, 255), 155);
+    fillEllipseAA(fb, orbCx, orbCy - 20.0f, 14.0f, 4.5f, C(255, 255, 255), 70);   // reflet discret, au-dessus du chiffre
 
     // Le texte "x2" est ecrit par drawStudioMultiplierText (ui_studio.h, police lissee), juste apres ce HUD
     g_multOrbCx = (int)orbCx;

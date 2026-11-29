@@ -758,10 +758,13 @@ static void drawStudioMultiplierText(uint32_t* fb) {
     snprintf(num, sizeof(num), "%d", g_multOrbValue);
     int wx = uiTextWidth("x", UIF_BODY_B), wn = uiTextWidth(num, UIF_TITLE);
     int x = g_multOrbCx - (wx + 2 + wn) / 2;
-    int lhN = uiLineHeight(UIF_TITLE), lhX = uiLineHeight(UIF_BODY_B);
-    uiTextRaw(fb, x, g_multOrbCy + lhN / 2 - lhX - 2, "x", g_multOrbGlow, UIF_BODY_B);
-    uiTextRaw(fb, x + wx + 4, g_multOrbCy - lhN / 2 + 2, num, C(0, 0, 0), UIF_TITLE);
-    uiTextRaw(fb, x + wx + 2, g_multOrbCy - lhN / 2, num, C(255, 255, 255), UIF_TITLE);
+    // DejaVu Bold : hampe ~0,93 x taille, hauteur des chiffres ~0,73 x taille. Le chiffre (46 px) est centre
+    // verticalement dans la bulle, le "x" (27 px) pose sur la meme ligne de base.
+    int numY = g_multOrbCy - (int)(0.93f * 46.0f - 0.73f * 46.0f / 2.0f);
+    int xY = numY + (int)(0.93f * 46.0f) - (int)(0.93f * 27.0f);
+    uiTextRaw(fb, x, xY, "x", g_multOrbGlow, UIF_BODY_B);
+    uiTextRaw(fb, x + wx + 4, numY + 2, num, C(0, 0, 0), UIF_TITLE);
+    uiTextRaw(fb, x + wx + 2, numY, num, C(255, 255, 255), UIF_TITLE);
 }
 
 static void drawStudioGameScore(uint32_t* fb, const Game& g) {
