@@ -5076,7 +5076,7 @@ static void* audioThread(void*) {
             }
         }
 
-        // Sons du theme (stereo 48 kHz) : fausse note a ~31 %, Star Power a ~85 %
+        // Sons du theme (stereo 48 kHz) : fausse note a ~31 %, Star Power a ~63 %
         auto mixThemeSnd = [&](const std::vector<short>*& snd, size_t& pos, int gain256) {
             if (!snd) return;
             if (outPtr == silence) { memset(pcmBuf, 0, sizeof(pcmBuf)); outPtr = pcmBuf; }
@@ -5090,7 +5090,7 @@ static void* audioThread(void*) {
             if (pos >= frames) snd = nullptr;
         };
         mixThemeSnd(themeMissSnd, themeMissPos, 80);    // ~31 % : les sons GH sont enregistres tres fort
-        mixThemeSnd(themeSpSnd, themeSpPos, 218);
+        mixThemeSnd(themeSpSnd, themeSpPos, 160);   // ~63 %
 
         // Mix active Stadium Crowd Cheering & Applause (plays during song finish & into Results screen)
         if (activeCheerPos < CHEER_FRAMES) {
