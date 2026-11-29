@@ -5375,7 +5375,16 @@ static void prebakeGameplaySprites(uint32_t* fb) {
 // ---------------------------------------------------------------- Apercu des elements de theme (reglages)
 // Petite scene animee dans le cadre (x, y, w, h) : l'element de la ligne selectionnee avec le theme choisi
 // (ou le rendu Studio). row : 0 theme de jeu, 1..TE_COUNT elements, TE_COUNT + 1 bouton allume.
+static void drawThemeElemPreviewInner(uint32_t* fb, int x, int y, int w, int h, int row);
+// Apercu limite a son cadre : les effets qui depassent au-dessus (flammes) sont effaces apres le dessin
 static void drawThemeElemPreview(uint32_t* fb, int x, int y, int w, int h, int row) {
+    const int band = std::min(y, 260);                    // hauteur sauvegardee au-dessus du cadre
+    std::vector<uint32_t> saved((size_t)band * w);
+    for (int j = 0; j < band; j++) memcpy(&saved[(size_t)j * w], fb + (size_t)(y - band + j) * W + x, (size_t)w * 4);
+    drawThemeElemPreviewInner(fb, x, y, w, h, row);
+    for (int j = 0; j < band; j++) memcpy(fb + (size_t)(y - band + j) * W + x, &saved[(size_t)j * w], (size_t)w * 4);
+}
+static void drawThemeElemPreviewInner(uint32_t* fb, int x, int y, int w, int h, int row) {
     const uint32_t lc[5] = { C(22, 196, 46), C(228, 30, 42), C(245, 208, 12), C(30, 118, 242), C(238, 116, 14) };
     const uint32_t lb[5] = { C(74, 245, 96), C(255, 82, 92), C(255, 242, 75), C(96, 175, 255), C(255, 168, 56) };
     const double t = (double)sceKernelGetProcessTime() / 1e6;
