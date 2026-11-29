@@ -174,7 +174,84 @@ static std::vector<uint32_t> themeAreaResample(const uint32_t* src, int sw, int 
 }
 
 // Charge une planche PNG en alpha premultiplie, puis prepare les tailles reduites (x 0,75 a chaque fois)
-static bool loadThemeSheet(const std::string& path, ThemeSheet& out) {
+// Agrandissement x2 de haute qualite (Lanczos 3, separable, canaux premultiplies) puis renforcement leger de la
+// nettete des contours (masque flou). Ne cree pas de detail, mais evite le flou quand l'image s'affiche plus grand
+// que sa taille d'origine (notes pres des boutons, boutons de frettes...).
+static ThemeLevel themeUpscale2xSharp(const ThemeLevel& s) {
+    const int ow = s.w * 2, oh = s.h * 2;
+    auto lanczos = [](float x) -> float {
+        x = std::fabs(x);
+        if (x < 1e-5f) return 1.0f;
+        if (x >= 3.0f) return 0.0f;
+        const float pi = 3.14159265f;
+        return 3.0f * std::sin(pi * x) * std::sin(pi * x / 3.0f) / (pi * pi * x * x);
+    };
+    // Poids pour une position de sortie (2 phases seulement en x2)
+    float wPh[2][6];
+    for (int ph = 0; ph < 2; ph++) {
+        float center = (ph + 0.5f) / 2.0f - 0.5f;      // position source de la sortie (2i + ph)
+        float sum = 0;
+        for (int k = 0; k < 6; k++) { wPh[ph][k] = lanczos((float)(k - 2) - center); sum += wPh[ph][k]; }
+        for (int k = 0; k < 6; k++) wPh[ph][k] /= sum;
+    }
+    auto ch = [](uint32_t p, int c) -> float { return (float)((p >> (24 - 8 * c)) & 0xFF); };   // c : 0 invA, 1 r, 2 g, 3 b
+    // Horizontal
+    std::vector<float> tmp((size_t)ow * s.h * 4);
+    for (int y = 0; y < s.h; y++) {
+        const uint32_t* row = s.px.data() + (size_t)y * s.w;
+        for (int ox = 0; ox < ow; ox++) {
+            int base = ox / 2, ph = ox & 1;
+            float acc[4] = {0, 0, 0, 0};
+            for (int k = 0; k < 6; k++) {
+                uint32_t p = row[std::clamp(base + k - 2, 0, s.w - 1)];
+                for (int c = 0; c < 4; c++) acc[c] += wPh[ph][k] * ch(p, c);
+            }
+            float* d = &tmp[((size_t)y * ow + ox) * 4];
+            for (int c = 0; c < 4; c++) d[c] = acc[c];
+        }
+    }
+    // Vertical
+    std::vector<float> up((size_t)ow * oh * 4);
+    for (int oy = 0; oy < oh; oy++) {
+        int base = oy / 2, ph = oy & 1;
+        for (int ox = 0; ox < ow; ox++) {
+            float acc[4] = {0, 0, 0, 0};
+            for (int k = 0; k < 6; k++) {
+                const float* sp = &tmp[((size_t)std::clamp(base + k - 2, 0, s.h - 1) * ow + ox) * 4];
+                for (int c = 0; c < 4; c++) acc[c] += wPh[ph][k] * sp[c];
+            }
+            float* d = &up[((size_t)oy * ow + ox) * 4];
+            for (int c = 0; c < 4; c++) d[c] = acc[c];
+        }
+    }
+    // Masque flou (3x3) : contours renforces de 45 %, puis couleurs ramenees dans l'opacite (premultiplie)
+    ThemeLevel out;
+    out.w = ow; out.h = oh;
+    out.px.resize((size_t)ow * oh);
+    for (int y = 0; y < oh; y++) {
+        for (int x = 0; x < ow; x++) {
+            float v[4];
+            for (int c = 0; c < 4; c++) {
+                float sum = 0;
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                        sum += up[((size_t)std::clamp(y + dy, 0, oh - 1) * ow + std::clamp(x + dx, 0, ow - 1)) * 4 + c];
+                float cv = up[((size_t)y * ow + x) * 4 + c];
+                v[c] = cv + 0.45f * (cv - sum / 9.0f);
+            }
+            int invA = std::clamp((int)(v[0] + 0.5f), 0, 255);
+            int amax = 255 - invA;                       // une couleur premultipliee ne depasse pas l'opacite
+            uint32_t r = (uint32_t)std::clamp((int)(v[1] + 0.5f), 0, amax);
+            uint32_t g = (uint32_t)std::clamp((int)(v[2] + 0.5f), 0, amax);
+            uint32_t b = (uint32_t)std::clamp((int)(v[3] + 0.5f), 0, amax);
+            out.px[(size_t)y * ow + x] = ((uint32_t)invA << 24) | (r << 16) | (g << 8) | b;
+        }
+    }
+    return out;
+}
+
+// hq : agrandie x2 au chargement (images qui s'affichent en grand ; ignore pour les tres grandes planches)
+static bool loadThemeSheet(const std::string& path, ThemeSheet& out, bool hq = false) {
     out = ThemeSheet();
     int w = 0, h = 0, ch = 0;
     unsigned char* data = stbi_load(path.c_str(), &w, &h, &ch, 4);
@@ -188,6 +265,10 @@ static bool loadThemeSheet(const std::string& path, ThemeSheet& out) {
         l0.px[i] = ((255u - a) << 24) | (r << 16) | (g << 8) | b;
     }
     stbi_image_free(data);
+    if (hq && (size_t)w * h <= 600000) {
+        l0 = themeUpscale2xSharp(l0);
+        w = l0.w; h = l0.h;
+    }
     out.lv.push_back(std::move(l0));
     float f = 0.75f;
     for (int i = 1; i < 12; i++, f *= 0.75f) {
@@ -207,8 +288,8 @@ static void loadThemeElem(NoteTheme& t, int e) {
     t.loadedMask |= 1u << e;
     const std::string base = std::string(NOTE_THEMES_DIR) + "/" + t.name;
     switch (e) {
-        case TE_NOTES: loadThemeSheet(base + "/notes.png", t.notes); break;
-        case TE_FRETS: loadThemeSheet(base + "/fretbuttons.png", t.frets); break;
+        case TE_NOTES: loadThemeSheet(base + "/notes.png", t.notes, true); break;
+        case TE_FRETS: loadThemeSheet(base + "/fretbuttons.png", t.frets, true); break;
         case TE_TRACK:
             if (loadThemeSheet(base + "/side_bars.png", t.sideBars)) {
                 // Largeur reelle d'un rail : premiere colonne transparente au milieu de l'image
@@ -224,19 +305,19 @@ static void loadThemeElem(NoteTheme& t, int e) {
             loadThemeSheet(base + "/bpm_halfbeat.png", t.bpmHalf);
             break;
         case TE_ROCK:
-            loadThemeSheet(base + "/rock_low.png", t.rockFace[0]);
-            loadThemeSheet(base + "/rock_med.png", t.rockFace[1]);
-            loadThemeSheet(base + "/rock_hi.png", t.rockFace[2]);
-            loadThemeSheet(base + "/rock_arr.png", t.rockNeedle);
+            loadThemeSheet(base + "/rock_low.png", t.rockFace[0], true);
+            loadThemeSheet(base + "/rock_med.png", t.rockFace[1], true);
+            loadThemeSheet(base + "/rock_hi.png", t.rockFace[2], true);
+            loadThemeSheet(base + "/rock_arr.png", t.rockNeedle, true);
             break;
-        case TE_SP: loadThemeSheet(base + "/splight.png", t.spLight); break;
+        case TE_SP: loadThemeSheet(base + "/splight.png", t.spLight, true); break;
         case TE_MULT:
-            loadThemeSheet(base + "/mult.png", t.multTubes);
-            loadThemeSheet(base + "/rockmeter.png", t.multHousing);
+            loadThemeSheet(base + "/mult.png", t.multTubes, true);
+            loadThemeSheet(base + "/rockmeter.png", t.multHousing, true);
             break;
         case TE_FLAMES:
-            loadThemeSheet(base + "/hitflamesanimation.png", t.flameAnim);
-            loadThemeSheet(base + "/hitglow.png", t.hitGlow);
+            loadThemeSheet(base + "/hitflamesanimation.png", t.flameAnim, true);
+            loadThemeSheet(base + "/hitglow.png", t.hitGlow, true);
             break;
         case TE_TAILS:
             for (int i = 0; i < 7; i++) {
