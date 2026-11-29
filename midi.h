@@ -238,6 +238,8 @@ inline bool loadChart(const std::string& path, int diffIdx, Chart& out) {
     double res = 192.0, bpm = 120.0, offset = 0.0;
     struct Tempo { int tick; double bpm; double time; };
     std::vector<Tempo> tempos = {{0, 120.0, 0.0}};
+    // Bits 6 et 7 du masque : drapeaux .chart (forcee / tap), retires avant de creer la note
+    const int CHART_FLAG_FORCED = 1 << 6, CHART_FLAG_TAP = 1 << 7;
     std::map<int, std::pair<int, int>> famDiffNotes[NUM_FAMILIES][4];
     std::vector<std::pair<int, std::string>> rawSections;
     struct RawLyricEv { int tick; std::string text; bool isStart; bool isEnd; };
@@ -318,6 +320,10 @@ inline bool loadChart(const std::string& path, int diffIdx, Chart& out) {
                                 if (sus > famDiffNotes[fam][d][tick].second) famDiffNotes[fam][d][tick].second = sus;
                             } else if (lane == 7) {
                                 famDiffNotes[fam][d][tick].first |= (1 << 5);
+                            } else if (lane == 5) {
+                                famDiffNotes[fam][d][tick].first |= CHART_FLAG_FORCED; // inverse la HOPO naturelle
+                            } else if (lane == 6) {
+                                famDiffNotes[fam][d][tick].first |= CHART_FLAG_TAP;    // note tap : jouee comme une HOPO
                             } else if (fam == 5 && lane == 8) {
                                 // GHL White 3 -> map to lane 4
                                 famDiffNotes[fam][d][tick].first |= (1 << 4);
@@ -364,11 +370,25 @@ inline bool loadChart(const std::string& path, int diffIdx, Chart& out) {
 
     out.bpm = bpm;
     out.notes.clear();
+    // Meme regle que les .mid : note simple, differente de la precedente, hors de l'accord precedent,
+    // a moins de 65/192 de temps ; "N 5" inverse le resultat, "N 6" (tap) force la HOPO.
+    const int hopoThreshold = std::max(1, (65 * std::max(1, (int)res)) / 192);
+    int prevTick = 0, prevMask = 0;
     for (auto& kv : famDiffNotes[chosenFam][chosenDiff]) {
-        if (kv.second.first == 0) continue;
+        int lanes = kv.second.first & 0x3F;
+        if (lanes == 0) continue;
         Note n;
         n.time = std::max(0.0, tickToSec(kv.first));
-        n.mask = kv.second.first;
+        n.mask = lanes;
+        bool single = (lanes & (lanes - 1)) == 0;
+        bool prevChord = (prevMask & (prevMask - 1)) != 0;
+        bool hopo = prevMask != 0 && single && lanes != prevMask && !(prevChord && (prevMask & lanes)) &&
+                    (kv.first - prevTick <= hopoThreshold);
+        if (kv.second.first & CHART_FLAG_FORCED) hopo = !hopo;
+        if (kv.second.first & CHART_FLAG_TAP) hopo = true;
+        n.isHopo = hopo;
+        prevTick = kv.first;
+        prevMask = lanes;
         double endSec = std::max(n.time, tickToSec(kv.first + kv.second.second));
         n.sustain = endSec - n.time;
         if (n.sustain < 0.08) n.sustain = 0.0;
