@@ -26,6 +26,9 @@ struct NoteTheme {
     std::string name;      // nom du dossier
     bool loaded = false;
     ThemeSheet notes, frets;
+    ThemeSheet sideBars, centerLines;              // rails et cordes de la piste (facultatifs)
+    ThemeSheet bpmMeasure, bpmBeat, bpmHalf;       // barres de mesure, de temps et de demi-temps (facultatives)
+    float sideBarsEdge = 0.026f;                   // largeur d'un rail dans side_bars.png (fraction de la largeur)
 };
 
 static std::vector<std::string> g_noteThemeNames;   // dossiers trouves dans /data/GH/themes
@@ -97,7 +100,20 @@ static bool selectNoteTheme(const std::string& name) {
     g_noteTheme.name = name;
     bool n = loadThemeSheet(base + "/notes.png", g_noteTheme.notes);
     bool f = loadThemeSheet(base + "/fretbuttons.png", g_noteTheme.frets);
-    g_noteTheme.loaded = n || f;
+    bool sb = loadThemeSheet(base + "/side_bars.png", g_noteTheme.sideBars);
+    bool cl = loadThemeSheet(base + "/center_lines.png", g_noteTheme.centerLines);
+    loadThemeSheet(base + "/bpm_measure.png", g_noteTheme.bpmMeasure);
+    loadThemeSheet(base + "/bpm_beat.png", g_noteTheme.bpmBeat);
+    loadThemeSheet(base + "/bpm_halfbeat.png", g_noteTheme.bpmHalf);
+    // Largeur reelle d'un rail : premiere colonne transparente au milieu de l'image en partant de la gauche
+    if (sb) {
+        const ThemeSheet& s = g_noteTheme.sideBars;
+        const uint32_t* row = s.px[0].data() + (size_t)(s.h[0] / 2) * s.w[0];
+        int x = 0;
+        while (x < s.w[0] / 3 && (row[x] >> 24) < 250) x++;
+        if (x > 0 && x < s.w[0] / 3) g_noteTheme.sideBarsEdge = (float)x / (float)s.w[0];
+    }
+    g_noteTheme.loaded = n || f || sb || cl;
     if (!g_noteTheme.loaded) { g_noteThemeSelected.clear(); g_noteTheme = NoteTheme(); }
     return g_noteTheme.loaded;
 }
@@ -205,4 +221,62 @@ static bool themeDrawFret(uint32_t* fb, float cx, float cy, float rx, int lane, 
     // rx = 0,465 x largeur de corde ; la case du bouton fait la largeur de la corde
     drawThemeCell(fb, g_noteTheme.frets, 5, 3, lane, row, cx, cy, rx / 0.465f, laneEnabled ? 0.0f : 0.85f);
     return true;
+}
+
+// Pixel premultiplie (format des planches) melange dans le fond, avec une opacite supplementaire (0..256)
+static inline void themeBlend(uint32_t& d, uint32_t sp, int extraAlpha256) {
+    uint32_t a = 255u - (sp >> 24);
+    if (a == 0) return;
+    if (extraAlpha256 < 256) {
+        // reduit couleur premultipliee et opacite dans la meme proportion
+        uint32_t rb = (((sp & 0x00FF00FFu) * (uint32_t)extraAlpha256) >> 8) & 0x00FF00FFu;
+        uint32_t g  = (((sp & 0x0000FF00u) * (uint32_t)extraAlpha256) >> 8) & 0x0000FF00u;
+        sp = rb | g; a = (a * (uint32_t)extraAlpha256) >> 8;
+    }
+    uint32_t inv = 255u - a;
+    uint32_t rb = (((d & 0x00FF00FFu) * inv) >> 8) & 0x00FF00FFu;
+    uint32_t g  = (((d & 0x0000FF00u) * inv) >> 8) & 0x0000FF00u;
+    d = 0xFF000000u | ((sp & 0x00FFFFFFu) + (rb | g));
+}
+
+// Echantillon bilineaire du niveau 0 d'une planche (u, v dans 0..1)
+static inline uint32_t themeSample(const ThemeSheet& s, float u, float v) {
+    const int w = s.w[0], h = s.h[0];
+    float x = std::clamp(u, 0.0f, 1.0f) * (w - 1), y = std::clamp(v, 0.0f, 1.0f) * (h - 1);
+    int ix = std::min((int)x, w - 2 < 0 ? 0 : w - 2), iy = std::min((int)y, h - 2 < 0 ? 0 : h - 2);
+    uint32_t fx = (uint32_t)((x - ix) * 256.0f), fy = (uint32_t)((y - iy) * 256.0f);
+    const uint32_t* p0 = s.px[0].data() + (size_t)iy * w;
+    const uint32_t* p1 = p0 + (h > 1 ? w : 0);
+    int ix1 = w > 1 ? ix + 1 : ix;
+    auto lerp4 = [](uint32_t a, uint32_t b, uint32_t f) -> uint32_t {
+        uint32_t ag = (a >> 8) & 0x00FF00FFu, arb = a & 0x00FF00FFu;
+        uint32_t bg = (b >> 8) & 0x00FF00FFu, brb = b & 0x00FF00FFu;
+        return (((arb * (256 - f) + brb * f) >> 8) & 0x00FF00FFu) | ((ag * (256 - f) + bg * f) & 0xFF00FF00u);
+    };
+    return lerp4(lerp4(p0[ix], p0[ix1], fx), lerp4(p1[ix], p1[ix1], fx), fy);
+}
+
+// Une ligne de la piste (y) couverte par une planche etiree de xl a xr ; v = position verticale dans l'image.
+// fade256 : fondu vers l'horizon (comme la piste).
+static void themeDrawRowStrip(uint32_t* fb, const ThemeSheet& s, int y, float xl, float xr, float v, int fade256) {
+    if (!s.ok() || xr - xl < 2.0f || (unsigned)y >= (unsigned)H) return;
+    uint32_t* row = fb + (size_t)y * W;
+    int a = std::max(0, (int)std::floor(xl)), b = std::min(W - 1, (int)std::ceil(xr));
+    float inv = 1.0f / (xr - xl);
+    for (int px = a; px <= b; px++) {
+        float u = ((float)px + 0.5f - xl) * inv;
+        if (u < 0.0f || u > 1.0f) continue;
+        themeBlend(row[px], themeSample(s, u, v), fade256);
+    }
+}
+
+// Barre de mesure du theme : la planche est etiree sur la largeur de la piste et sur thick pixels de haut
+static void themeDrawBeatLine(uint32_t* fb, const ThemeSheet& s, float xl, float xr, float yTop, float thick, int alpha256) {
+    if (!s.ok() || thick <= 0.0f) return;
+    for (int y = (int)std::floor(yTop); y <= (int)std::ceil(yTop + thick); y++) {
+        float cov = std::min((float)y + 1.0f, yTop + thick) - std::max((float)y, yTop);
+        if (cov <= 0.0f) continue;
+        float v = ((float)y + 0.5f - yTop) / thick;
+        themeDrawRowStrip(fb, s, y, xl, xr, std::clamp(v, 0.0f, 1.0f), (int)(alpha256 * std::min(1.0f, cov)));
+    }
 }

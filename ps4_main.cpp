@@ -2149,6 +2149,8 @@ static bool loadBackgroundToFb(uint32_t* fb, const std::string& path) {
     return true;
 }
 
+#include "note_themes.h"   // themes de notes, boutons, rails et cordes (/data/GH/themes)
+
 static void buildStageCaches(const char* songBgPath = nullptr, int theme = 0) {
     theme = ((theme % numHighways()) + numHighways()) % numHighways();
     bool loadedCustomBg = false;
@@ -2262,6 +2264,10 @@ static void buildStageCaches(const char* songBgPath = nullptr, int theme = 0) {
             bool isRailClasp = (((y - HORIZON_Y) % 64) < 5);
             uint32_t* row = fb + (size_t)y * W;
 
+            // Theme de notes avec rails / cordes : ils remplacent ceux dessines par le jeu
+            const bool themeRails   = g_noteTheme.loaded && g_noteTheme.sideBars.ok();
+            const bool themeStrings = g_noteTheme.loaded && g_noteTheme.centerLines.ok();
+            if (!themeRails) {
             // Soft outer neon atmospheric glow outside the physical highway rails
             int glowOutW = std::max(4, (int)(5 + 8 * pClamped));
             for (int gx = 1; gx <= glowOutW; gx++) {
@@ -2303,6 +2309,7 @@ static void buildStageCaches(const char* songBgPath = nullptr, int theme = 0) {
                 blendPx(fb, curX0 - railW - 1, y, C(6, 8, 14), (int)(edgeCov * 255.0f));
                 blendPx(fb, W - curX0 + railW, y, C(6, 8, 14), (int)(edgeCov * 255.0f));
             }
+            } // !themeRails
 
             // Render Fretboard Deck (unless theme == 5 "Transparent", which keeps background/video visible!)
             float laneW = (float)curW / 5.0f;
@@ -2374,7 +2381,7 @@ static void buildStageCaches(const char* songBgPath = nullptr, int theme = 0) {
 
             // High-Resolution Sub-Pixel Anti-Aliased 3D Wound-Steel Guitar Strings
             float strHalfW = 0.90f + 1.45f * (float)pClamped;
-            for (int l = 0; l < 5; l++) {
+            for (int l = 0; l < 5 && !themeStrings; l++) {
                 float sxCenter = x0f + (l + 0.5f) * (curWf / 5.0f);
                 int sx0 = (int)std::floor(sxCenter - strHalfW - 2.0f);
                 int sx1 = (int)std::ceil(sxCenter + strHalfW + 2.0f);
@@ -2394,6 +2401,15 @@ static void buildStageCaches(const char* songBgPath = nullptr, int theme = 0) {
                         blendPx(fb, px, y, C(4, 6, 10), (int)(sh * 110.0f * pClamped));
                     }
                 }
+            }
+            // Cordes du theme, etirees sur la largeur de la piste
+            if (themeStrings) themeDrawRowStrip(fb, g_noteTheme.centerLines, y, x0f, x0f + curWf, vTex, horizonFade256);
+            // Rails du theme : l'image couvre la piste et ses 2 rails ; les rails (2,6 % de chaque cote)
+            // sont places juste a l'exterieur de la piste
+            if (themeRails) {
+                float f = g_noteTheme.sideBarsEdge;
+                float R = curWf / std::max(0.2f, 1.0f - 2.0f * f);
+                themeDrawRowStrip(fb, g_noteTheme.sideBars, y, x0f - f * R, x0f + curWf + f * R, vTex, horizonFade256);
             }
         }
 
@@ -2672,7 +2688,6 @@ static void drawCloneHeroReceptorProcedural(uint32_t* fb, float cx, float cy, fl
     }
 }
 
-#include "note_themes.h"   // themes de notes et de boutons (/data/GH/themes)
 
 // Pre-Baked Premultiplied 3D Fret Receptor Sprite Cache (5 Lanes x 4 States, 192x112 each)
 // Captures 100% of the procedural 3D detail once on first use and blits in <0.04ms per frame!
@@ -6364,6 +6379,7 @@ int main() {
                             int delta = ((pressed & ORBIS_PAD_BUTTON_LEFT) || stickX < 0) ? n - 1 : 1;
                             int next = (cur + delta) % n;
                             bool ok = selectNoteTheme(next == 0 ? std::string() : g_noteThemeNames[next - 1]);
+                            buildStageCaches(nullptr, fretboardTheme);
                             saveUserSettings();
                             scanBannerTimer = 120;
                             if (n == 1) snprintf(scanBannerText, sizeof(scanBannerText), "No theme found in /data/GH/themes");
@@ -9110,6 +9126,15 @@ int main() {
             int curW = TOP_W + (int)((BOT_W - TOP_W) * fp);
             int curX0 = (W - curW) / 2;
             float curYf = (float)(HORIZON_Y + (HIT_Y - HORIZON_Y) * fp);
+            if (g_noteTheme.loaded) {
+                const ThemeSheet& bs = (bIdx % 8 == 0) ? g_noteTheme.bpmMeasure : (bIdx % 2 == 0) ? g_noteTheme.bpmBeat : g_noteTheme.bpmHalf;
+                if (bs.ok()) {
+                    float th = (bIdx % 8 == 0) ? 3.0f + 4.0f * (float)fp : 2.0f + 3.0f * (float)fp;
+                    int al = (bIdx % 8 == 0) ? 170 : (bIdx % 2 == 0) ? 110 : 60;
+                    themeDrawBeatLine(fb, bs, (float)curX0, (float)(curX0 + curW), curYf - th * 0.5f, th, al);
+                    continue;
+                }
+            }
             if (bIdx % 8 == 0) {
                 hlineAlphaAA(fb, curX0, curX0 + curW, curYf - 1.5f, 3.0f, C(210, 218, 230), 140);
             } else if (bIdx % 2 == 0) {
