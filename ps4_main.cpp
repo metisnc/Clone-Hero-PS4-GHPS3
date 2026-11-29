@@ -3295,13 +3295,16 @@ static void drawCloneHeroGemProcedural(uint32_t* fb, float cx, float cy, float r
 
 // Pre-Baked Premultiplied 3D Note Gem Sprite Cache (7 Palettes x 2 HOPO x 2 StarPower = 28 Sprites, 128x88 each)
 // Eliminates all per-pixel sqrt/sin calls across 35+ highway notes for locked 60fps gameplay!
-static constexpr int GEM_SPR_W = 128;
-static constexpr int GEM_SPR_H = 88;
-static constexpr int GEM_ANCHOR_X = 64;
-static constexpr int GEM_ANCHOR_Y = 44;
-static constexpr float GEM_REF_RX = 40.0f;
-static constexpr float GEM_REF_RY = 20.6f;
+// Sprites cuits en double resolution (rayon 80 px) puis reduits avec un filtrage bilineaire : les notes
+// restent nettes pres de la ligne de frappe (rayon ~65 px), ou l'ancien sprite de rayon 40 etait agrandi sans lissage.
+static constexpr int GEM_SPR_W = 256;
+static constexpr int GEM_SPR_H = 176;
+static constexpr int GEM_ANCHOR_X = 128;
+static constexpr int GEM_ANCHOR_Y = 88;
+static constexpr float GEM_REF_RX = 80.0f;
+static constexpr float GEM_REF_RY = 41.2f;
 static uint32_t g_gemSpriteCache[7][2][2][GEM_SPR_W * GEM_SPR_H];
+static uint32_t g_gemBakeScratch[W * GEM_SPR_H]; // 2 copies (fond noir / fond blanc) pour extraire l'alpha
 static bool     g_gemSpriteBaked[7][2][2] = {};
 
 static int getGemPaletteIndex(uint32_t laneCol, bool isMissed) {
@@ -3317,24 +3320,25 @@ static void drawCloneHeroGem(uint32_t* fb, float cx, float cy, float rx, float r
     int spIdx   = (isStarPower && !isMissed) ? 1 : 0;
 
     if (!g_gemSpriteBaked[palIdx][hopoIdx][spIdx]) {
+        const int WHITE_OFF = 2 * GEM_SPR_W;
         for (int sy = 0; sy < GEM_SPR_H; sy++) {
-            uint32_t* row = g_lyricStripPacked + (size_t)sy * W;
+            uint32_t* row = g_gemBakeScratch + (size_t)sy * W;
             for (int sx = 0; sx < GEM_SPR_W; sx++) {
-                row[sx]       = C(0, 0, 0);
-                row[256 + sx] = C(255, 255, 255);
+                row[sx]             = C(0, 0, 0);
+                row[WHITE_OFF + sx] = C(255, 255, 255);
             }
         }
-        drawCloneHeroGemProcedural(g_lyricStripPacked, (float)GEM_ANCHOR_X, (float)GEM_ANCHOR_Y,
+        drawCloneHeroGemProcedural(g_gemBakeScratch, (float)GEM_ANCHOR_X, (float)GEM_ANCHOR_Y,
                                    GEM_REF_RX, GEM_REF_RY, laneCol, isHopo, isStarPower, isMissed);
-        drawCloneHeroGemProcedural(g_lyricStripPacked, (float)(256 + GEM_ANCHOR_X), (float)GEM_ANCHOR_Y,
+        drawCloneHeroGemProcedural(g_gemBakeScratch, (float)(WHITE_OFF + GEM_ANCHOR_X), (float)GEM_ANCHOR_Y,
                                    GEM_REF_RX, GEM_REF_RY, laneCol, isHopo, isStarPower, isMissed);
 
         uint32_t* dstSpr = g_gemSpriteCache[palIdx][hopoIdx][spIdx];
         for (int sy = 0; sy < GEM_SPR_H; sy++) {
-            const uint32_t* row = g_lyricStripPacked + (size_t)sy * W;
+            const uint32_t* row = g_gemBakeScratch + (size_t)sy * W;
             for (int sx = 0; sx < GEM_SPR_W; sx++) {
                 uint32_t pB = row[sx];
-                uint32_t pW = row[256 + sx];
+                uint32_t pW = row[WHITE_OFF + sx];
                 int invA = ((int)((pW >> 16) & 0xFF) - (int)((pB >> 16) & 0xFF) +
                             (int)((pW >> 8)  & 0xFF) - (int)((pB >> 8)  & 0xFF) +
                             (int)(pW & 0xFF)         - (int)(pB & 0xFF)) / 3;
@@ -3362,17 +3366,37 @@ static void drawCloneHeroGem(uint32_t* fb, float cx, float cy, float rx, float r
     int uStartFixed = (GEM_ANCHOR_X << 16) + (int)(((float)x0 + 0.5f - cx) * (float)stepU);
     int vFixed      = (GEM_ANCHOR_Y << 16) + (int)(((float)y0 + 0.5f - cy) * (float)stepV);
 
+    // Filtrage bilineaire : coordonnees source decalees d'un demi-texel, 4 texels melanges (format premultiplie,
+    // donc chaque canal, alpha compris, s'interpole directement). Hors du sprite = transparent.
+    const uint32_t TRANSPARENT = 0xFF000000u;
+    auto texel = [&](int x, int y) -> uint32_t {
+        if ((unsigned)x >= (unsigned)GEM_SPR_W || (unsigned)y >= (unsigned)GEM_SPR_H) return TRANSPARENT;
+        return spr[(size_t)y * GEM_SPR_W + x];
+    };
+    auto lerp4 = [](uint32_t a, uint32_t b, uint32_t f) -> uint32_t {  // f sur 0..256
+        uint32_t ag = (a >> 8) & 0x00FF00FFu, arb = a & 0x00FF00FFu;
+        uint32_t bg = (b >> 8) & 0x00FF00FFu, brb = b & 0x00FF00FFu;
+        uint32_t rb = ((arb * (256 - f) + brb * f) >> 8) & 0x00FF00FFu;
+        uint32_t g  = ((ag * (256 - f) + bg * f)) & 0xFF00FF00u;
+        return rb | g;
+    };
+    vFixed -= 1 << 15;
+    uStartFixed -= 1 << 15;
     for (int py = y0; py <= y1; py++, vFixed += stepV) {
         int sy = vFixed >> 16;
-        if ((unsigned)sy >= (unsigned)GEM_SPR_H) continue;
-        const uint32_t* srcRow = spr + (size_t)sy * GEM_SPR_W;
+        if (sy < -1 || sy >= GEM_SPR_H) continue;
+        uint32_t fy = ((uint32_t)vFixed >> 8) & 0xFF;
         uint32_t* dstRow = fb + (size_t)py * W;
 
         int uFixed = uStartFixed;
         for (int px = x0; px <= x1; px++, uFixed += stepU) {
             int sx = uFixed >> 16;
-            if ((unsigned)sx >= (unsigned)GEM_SPR_W) continue;
-            uint32_t sp = srcRow[sx];
+            if (sx < -1 || sx >= GEM_SPR_W) continue;
+            uint32_t fx = ((uint32_t)uFixed >> 8) & 0xFF;
+            uint32_t t00 = texel(sx, sy), t10 = texel(sx + 1, sy);
+            uint32_t t01 = texel(sx, sy + 1), t11 = texel(sx + 1, sy + 1);
+            if ((t00 & t10 & t01 & t11) >= 0xFF000000u) continue;   // 4 texels totalement transparents
+            uint32_t sp = lerp4(lerp4(t00, t10, fx), lerp4(t01, t11, fx), fy);
             uint32_t invA = sp >> 24;
             if (invA == 255) continue;
             if (invA == 0) {
