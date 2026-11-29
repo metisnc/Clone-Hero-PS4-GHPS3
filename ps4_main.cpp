@@ -1555,7 +1555,8 @@ static void drawCloneHeroScoreBoxHUD(uint32_t* fb, const Game& g, const Chart& c
     double spPct = std::clamp((double)s_smoothSp / 100.0, 0.0, 1.0);
     if (g.spActive) spPct = std::clamp(g.starPower / 100.0, 0.0, 1.0);
     bool spReadyOrActive = (g.spActive || g.starPower >= 50.0);
-    drawGauge(true, (float)spPct, C(14, 165, 233), C(186, 248, 255), 0.5f, C(253, 224, 71), spReadyOrActive ? beatPulse : 0.0f);
+    if (!themeDrawSpLights(fb, [&](float y) { return gaugeCx(y, true); }, (float)railTopY, (float)railBotY, (float)spPct, g.spActive))
+        drawGauge(true, (float)spPct, C(14, 165, 233), C(186, 248, 255), 0.5f, C(253, 224, 71), spReadyOrActive ? beatPulse : 0.0f);
 
     // =========================================================================
     // Multiplicateur : couleur selon le palier, serie affichee en anneau de progression autour de la bulle
@@ -1577,6 +1578,12 @@ static void drawCloneHeroScoreBoxHUD(uint32_t* fb, const Game& g, const Chart& c
     float orbCx = (float)(orbAnchorR + orbAnchorW + 70);
     float orbCy = 548.0f;
     float orbR  = 38.0f + s_comboPulse * 3.2f;
+
+    // Theme avec tubes de multiplicateur : boitier + tube a la place de la bulle (pas de texte "x2" Studio)
+    if (themeDrawMultiplier(fb, orbCx + 10.0f, orbCy, mult, g.spActive)) {
+        g_multOrbCx = 0;
+        return;
+    }
 
     // Anneau de serie (10 paliers) : piste sombre + arc colore depuis le haut, dans le sens des aiguilles d'une montre
     {
@@ -9282,6 +9289,13 @@ int main() {
                         coreW = std::max(1.0f, coreW * tipScale);
                     }
 
+                    // Theme avec textures de trainees : corps texture + embout arrondi au bout (12 premieres lignes)
+                    {
+                        int k = deadTail ? 0 : ((g.spActive || n.isStarPower) ? 6 : l + 1);
+                        float thw = slw * (activelyHeldTail ? 0.30f : 0.24f);
+                        float endV = (sy - y2 < 12) ? (float)(sy - y2 + 1) / 12.0f : 0.0f;
+                        if (themeTailRow(fb, k, sy, cxf - thw, cxf + thw, endV)) continue;
+                    }
                     // Chaque couche couvre |x - centre| < demi-largeur ; le pixel du bord est melange selon sa couverture
                     uint32_t* row = fb + (size_t)sy * W;
                     auto span = [&](float hw, auto&& shade) {
@@ -9401,7 +9415,8 @@ int main() {
             }
             double flameAge = now - g.laneFlameTime[l];
             if (flameAge >= 0.0 && flameAge <= 0.38) {
-                drawReceptorHitFlame(fb, rxCenter, (float)HIT_Y, flameAge, g.spActive, col[l], bright[l], now, l);
+                if (!themeDrawHitFlame(fb, rxCenter, (float)HIT_Y, hitLaneW, flameAge))
+                    drawReceptorHitFlame(fb, rxCenter, (float)HIT_Y, flameAge, g.spActive, col[l], bright[l], now, l);
             }
         }
 

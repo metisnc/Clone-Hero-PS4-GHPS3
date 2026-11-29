@@ -31,6 +31,10 @@ struct NoteTheme {
     float sideBarsEdge = 0.026f;                   // largeur d'un rail dans side_bars.png (fraction de la largeur)
     ThemeSheet rockFace[3];                        // jauge de rock : rock_low / rock_med / rock_hi.png (facultatives)
     ThemeSheet rockNeedle;                         // aiguille : rock_arr.png (pivot au centre de l'image)
+    ThemeSheet spLight;                            // splight.png : lampe Star Power (eteinte, chargee, active)
+    ThemeSheet multHousing, multTubes;             // rockmeter.png (boitier) et mult.png (x1..x4, puis x2..x8 en Star Power)
+    ThemeSheet flameAnim;                          // hitflamesanimation.png : 13 images de flamme sur fond noir
+    ThemeSheet tail[7], tailEnd[7];                // tails/tailN.png et tailEN.png : 0 ratee, 1..5 cordes, 6 Star Power
 };
 
 static std::vector<std::string> g_noteThemeNames;   // dossiers trouves dans /data/GH/themes
@@ -111,6 +115,14 @@ static bool selectNoteTheme(const std::string& name) {
     loadThemeSheet(base + "/rock_med.png", g_noteTheme.rockFace[1]);
     loadThemeSheet(base + "/rock_hi.png", g_noteTheme.rockFace[2]);
     loadThemeSheet(base + "/rock_arr.png", g_noteTheme.rockNeedle);
+    loadThemeSheet(base + "/splight.png", g_noteTheme.spLight);
+    loadThemeSheet(base + "/rockmeter.png", g_noteTheme.multHousing);
+    loadThemeSheet(base + "/mult.png", g_noteTheme.multTubes);
+    loadThemeSheet(base + "/hitflamesanimation.png", g_noteTheme.flameAnim);
+    for (int i = 0; i < 7; i++) {
+        loadThemeSheet(base + "/tails/tail" + std::to_string(i) + ".png", g_noteTheme.tail[i]);
+        loadThemeSheet(base + "/tails/taile" + std::to_string(i) + ".png", g_noteTheme.tailEnd[i]);
+    }
     // Largeur reelle d'un rail : premiere colonne transparente au milieu de l'image en partant de la gauche
     if (sb) {
         const ThemeSheet& s = g_noteTheme.sideBars;
@@ -127,7 +139,7 @@ static bool selectNoteTheme(const std::string& name) {
 // Dessine la case (col, row) d'une grille cols x rows, centree sur (cx, cy), large de dstW pixels.
 // grey : 0 = couleurs normales, 1 = grise et assombrie (note ratee, corde desactivee).
 static void drawThemeCell(uint32_t* fb, const ThemeSheet& sh, int cols, int rows, int col, int row,
-                          float cx, float cy, float dstW, float grey = 0.0f) {
+                          float cx, float cy, float dstW, float grey = 0.0f, bool additive = false) {
     if (!sh.ok() || dstW < 2.0f) return;
     float cellW0 = (float)sh.w[0] / cols, cellH0 = (float)sh.h[0] / rows;
     float scale = dstW / cellW0;                         // taille ecran / taille du niveau 0
@@ -190,6 +202,13 @@ static void drawThemeCell(uint32_t* fb, const ThemeSheet& sh, int cols, int rows
                 sp = (sp & 0xFF000000u) | (mix(r) << 16) | (mix(g) << 8) | mix(b);
             }
             uint32_t d = row[px];
+            if (additive) {   // lumiere ajoutee (images sur fond noir) : chaque canal sature a 255
+                uint32_t r = std::min(255u, ((d >> 16) & 0xFF) + ((sp >> 16) & 0xFF));
+                uint32_t gg = std::min(255u, ((d >> 8) & 0xFF) + ((sp >> 8) & 0xFF));
+                uint32_t b = std::min(255u, (d & 0xFF) + (sp & 0xFF));
+                row[px] = 0xFF000000u | (r << 16) | (gg << 8) | b;
+                continue;
+            }
             uint32_t rb = (((d & 0x00FF00FFu) * invA) >> 8) & 0x00FF00FFu;
             uint32_t g  = (((d & 0x0000FF00u) * invA) >> 8) & 0x0000FF00u;
             row[px] = (0xFF000000u | (sp & 0x00FFFFFFu)) + (rb | g);
@@ -321,5 +340,68 @@ static bool themeDrawRockMeter(uint32_t* fb, float cx, float topY, float width, 
             themeBlend(row[px], themeSample(n, u, v), 256);
         }
     }
+    return true;
+}
+
+// Jauge de Star Power du theme : 6 lampes (splight.png : eteinte / chargee / active) le long du rail droit.
+// cxAt(y) donne le centre de la jauge a la hauteur y ; top / bot : bornes verticales.
+template <typename CxFn>
+static bool themeDrawSpLights(uint32_t* fb, CxFn cxAt, float top, float bot, float sp01, bool active) {
+    if (!g_noteTheme.loaded || !g_noteTheme.spLight.ok()) return false;
+    const ThemeSheet& s = g_noteTheme.spLight;
+    float seg = (bot - top) / 6.0f;
+    float cellAspect = (float)s.h[0] / ((float)s.w[0] / 3.0f);   // hauteur / largeur d'une lampe
+    float w = std::min(seg / cellAspect * 1.05f, 34.0f);
+    for (int i = 0; i < 6; i++) {
+        float cy = bot - (i + 0.5f) * seg;
+        bool lit = sp01 * 6.0f >= (float)i + 0.5f;
+        int frame = lit ? (active ? 2 : 1) : 0;
+        drawThemeCell(fb, s, 3, 1, frame, 0, cxAt(cy), cy, w);
+    }
+    return true;
+}
+
+// Multiplicateur du theme : boitier (rockmeter.png) et tube lumineux (mult.png, 8 cases verticales :
+// x1, x2, x3, x4, puis x2, x4, x6, x8 pendant la Star Power) place dans l'anneau du boitier.
+static bool themeDrawMultiplier(uint32_t* fb, float cx, float cy, int mult, bool spActive) {
+    if (!g_noteTheme.loaded || !g_noteTheme.multTubes.ok()) return false;
+    int idx;
+    if (spActive) idx = mult >= 8 ? 7 : mult >= 6 ? 6 : mult >= 4 ? 5 : 4;
+    else          idx = std::clamp(mult, 1, 4) - 1;
+    float tubeCx = cx, tubeCy = cy, tubeW = 92.0f;
+    const ThemeSheet& hs = g_noteTheme.multHousing;
+    if (hs.ok()) {
+        // Boitier de 150 px de large ; anneau centre a (47,5 %, 58,5 %) de l'image, 62 % de sa largeur
+        float hw = 150.0f, hh = hw * (float)hs.h[0] / (float)hs.w[0];
+        drawThemeCell(fb, hs, 1, 1, 0, 0, cx, cy, hw);
+        tubeCx = cx + (0.475f - 0.5f) * hw;
+        tubeCy = cy + (0.585f - 0.5f) * hh;
+        tubeW = hw * 0.62f;
+    }
+    drawThemeCell(fb, g_noteTheme.multTubes, 1, 8, 0, idx, tubeCx, tubeCy, tubeW);
+    return true;
+}
+
+// Flamme du theme au-dessus d'un bouton touche : animation sur fond noir (ajout de lumiere),
+// base de la flamme posee sur baseY. age : 0 .. 0,38 s.
+static bool themeDrawHitFlame(uint32_t* fb, float cx, float baseY, float laneW, double age) {
+    if (!g_noteTheme.loaded || !g_noteTheme.flameAnim.ok()) return false;
+    const ThemeSheet& s = g_noteTheme.flameAnim;
+    int frames = std::max(1, (int)std::lround((double)s.w[0] / (s.h[0] * 0.5)));   // cases de 1 x 2
+    int f = std::clamp((int)(age / 0.38 * frames), 0, frames - 1);
+    float w = laneW * 0.95f;
+    float h = w * (float)s.h[0] / ((float)s.w[0] / frames);
+    drawThemeCell(fb, s, frames, 1, f, 0, cx, baseY - h * 0.5f + h * 0.12f, w, 0.0f, true);
+    return true;
+}
+
+// Une ligne de trainee de note tenue avec la texture du theme (k : 0 ratee, 1..5 cordes, 6 Star Power).
+// endV : 0 pour le corps, sinon position (0..1) dans l'embout arrondi du bout de la trainee.
+static bool themeTailRow(uint32_t* fb, int k, int y, float xl, float xr, float endV) {
+    if (!g_noteTheme.loaded || k < 0 || k > 6 || !g_noteTheme.tail[k].ok()) return false;
+    if (endV > 0.0f && g_noteTheme.tailEnd[k].ok())
+        themeDrawRowStrip(fb, g_noteTheme.tailEnd[k], y, xl, xr, 1.0f - endV, 256);   // embout retourne : arrondi vers le haut
+    else
+        themeDrawRowStrip(fb, g_noteTheme.tail[k], y, xl, xr, 0.5f, 256);
     return true;
 }
