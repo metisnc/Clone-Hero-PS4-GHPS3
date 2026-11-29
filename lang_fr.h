@@ -786,6 +786,8 @@ static const TrEntry g_trFr[] = {
     { "Sounds", "Sons" },
     { "Stage background", "Décor de scène" },
     { "Game skin", "Skin de jeu" },
+    { "Game", "Jeu" },
+    { "Interface language", "Langue de l'interface" },
 };
 
 #endif // LANG_FR_H

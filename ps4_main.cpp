@@ -4807,6 +4807,7 @@ static void saveUserSettings() {
 static void loadUserSettings() {
     FILE* f = fopen("/data/GH/settings.ini", "rb");
     if (!f) {
+        applyThemePreset(1);   // direction artistique figee, meme sans fichier de reglages
         recomputeThemeColorsFromHsv();
         return;
     }
@@ -4863,6 +4864,7 @@ static void loadUserSettings() {
         }
     }
     fclose(f);
+    applyThemePreset(1);   // direction artistique figee : Guitar Hero III Inferno (orange Studio)
     recomputeThemeColorsFromHsv();
     // Theme de notes enregistre : charge ses planches (retour au rendu Studio si le dossier a disparu)
     scanNoteThemes();
@@ -6071,7 +6073,7 @@ int main() {
         // SCREEN 5: REORGANIZED SUB-MENU SETTINGS & BACKGROUND MP4 DROPDOWN
         // ====================================================================
         if (state == STATE_SETTINGS) {
-            static int  g_settingsSubMenu  = 0; // 0=Theme & Videos, 1=Audio & Calib, 2=Gameplay, 3=Controller, 4=User Guide
+            static int  g_settingsSubMenu  = 1; // 1 Videos, 2 Pistes, 6 Skin de jeu, 3 Audio, 4 Jeu, 5 Guide (0 Themes : retire)
             static bool g_bgDropdownOpen   = false;
             static int  g_bgDropdownCursor = 0;
             static bool g_videoViewerOpen  = false;
@@ -6085,7 +6087,8 @@ int main() {
                 ensureMenuBackdropVideoOpen(false);
             }
 
-            const int subMenuCounts[7] = { 7, 6, 4, 9, 11, 0, 2 + TE_COUNT };
+            const int subMenuCounts[7] = { 7, 6, 4, 9, 12, 0, 2 + TE_COUNT };
+            if (g_settingsSubMenu == 0) g_settingsSubMenu = 1;   // ancien onglet Themes : retire
             int curSubMenuRows = subMenuCounts[g_settingsSubMenu];
             int totalBgDropdownItems = getBackgroundDropdownCount();
 
@@ -6643,6 +6646,12 @@ int main() {
                             g_laneMasks[5].store((curM == ORBIS_PAD_BUTTON_R2) ? ORBIS_PAD_BUTTON_L2 : ORBIS_PAD_BUTTON_R2);
                             saveUserSettings();
                         }
+                    } else if (settingsCursor == 11) { // 12. Langue de l'interface (deplacee depuis l'onglet Themes)
+                        if ((pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT | ORBIS_PAD_BUTTON_CROSS)) || stickX != 0) {
+                            int delta = ((pressed & ORBIS_PAD_BUTTON_LEFT) || stickX < 0) ? LANG_COUNT - 1 : 1;
+                            g_language = (g_language + delta) % LANG_COUNT;
+                            saveUserSettings();
+                        }
                     }
                 }
 
@@ -6921,8 +6930,8 @@ int main() {
                         }
                     }
                     // TAB 4: GAMEPLAY & CONTROLS
-                    else if (g_settingsSubMenu == 4 && r < 11) {
-                        const char* ctrlLabels[11] = {
+                    else if (g_settingsSubMenu == 4 && r < 12) {
+                        const char* ctrlLabels[12] = {
                             "1. Tap / All-Taps Mode (No Strum Needed)",
                             "2. Bot Autoplay Performance",
                             "3. Default Difficulty Selection",
@@ -6933,7 +6942,8 @@ int main() {
                             "8. Yellow Fret (3rd Lane) Button",
                             "9. Blue Fret (4th Lane) Button",
                             "10. Orange Fret (5th Lane) Button",
-                            "11. Star Power Activation Button"
+                            "11. Star Power Activation Button",
+                            "Interface language"
                         };
                         drawTextHD(fb, labelX, textY, ctrlLabels[r], isSel ? C(255, 255, 255) : C(195, 208, 226), false, 640);
 
@@ -6967,6 +6977,9 @@ int main() {
                             }
                         } else if (r == 10) {
                             drawTextHDRight(fb, 1334, textY, "< R2 TRIGGER / TOUCHPAD >", g_themeTrimSecondary, false, 560);
+                        } else if (r == 11) {
+                            // Nom de la langue dans sa propre langue
+                            drawTextHDRight(fb, 1334, textY, g_language == LANG_FR ? "< FranÃ§" "ais >" : "< English >", g_themeTrimSecondary, false, 560);
                         }
                     }
                 }

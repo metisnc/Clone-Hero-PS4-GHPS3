@@ -988,23 +988,25 @@ static void drawStudioResults(uint32_t* fb, const Chart& chart, const Game& g, i
 
 // ---------------------------------------------------------------- Reglages
 // En-tete : titre + onglets (pastilles), etat de la guitare
-// Onglets des reglages : numeros 0..6 (6 = Skin de jeu), affiches dans cet ordre
-static const int SETTINGS_TAB_ORDER[7] = { 0, 1, 2, 6, 3, 4, 5 };
+// Onglets des reglages affiches, dans cet ordre (6 = Skin de jeu ; 0 = ancien onglet Themes, retire : la direction
+// artistique est figee)
+static const int NUM_SETTINGS_TABS = 6;
+static const int SETTINGS_TAB_ORDER[NUM_SETTINGS_TABS] = { 1, 2, 6, 3, 4, 5 };
 static int settingsTabStep(int cur, int dir) {
     int pos = 0;
-    for (int i = 0; i < 7; i++) if (SETTINGS_TAB_ORDER[i] == cur) pos = i;
-    return SETTINGS_TAB_ORDER[(pos + dir + 7) % 7];
+    for (int i = 0; i < NUM_SETTINGS_TABS; i++) if (SETTINGS_TAB_ORDER[i] == cur) pos = i;
+    return SETTINGS_TAB_ORDER[(pos + dir + NUM_SETTINGS_TABS) % NUM_SETTINGS_TABS];
 }
 
 static void drawStudioSettingsHeader(uint32_t* fb, int activeTab) {
     uiPageBackground(fb);
     uiText(fb, 80, 30, "Settings", UI_TEXT, UIF_HEADING);
     uiGuitarStatus(fb, W - 80, 42);
-    static const char* tabs[7] = { "Themes", "Videos", "Highways", "Audio", "Controls", "Guide", "Game skin" };
+    static const char* tabs[7] = { "Themes", "Videos", "Highways", "Audio", "Game", "Guide", "Game skin" };
     int x = 80;
     const int y = 82, h = 40;
     x += uiDrawKey(fb, x, y + h / 2, 'L') + 16; // L1/R1 (bleu/orange a la guitare) : onglet precedent / suivant
-    for (int ti = 0; ti < 7; ti++) {
+    for (int ti = 0; ti < NUM_SETTINGS_TABS; ti++) {
         const int t = SETTINGS_TAB_ORDER[ti];
         int tw = uiTextWidth(tabs[t], UIF_BODY_B) + 44;
         bool act = (t == activeTab);
