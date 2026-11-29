@@ -27,6 +27,7 @@ extern "C" int nanosleep(const struct timespec*, struct timespec*);
 #include <string>
 #include <vector>
 #include <set>
+#include <map>
 #include <algorithm>
 #include <dirent.h>
 #include <sys/stat.h>
@@ -4566,7 +4567,8 @@ static void inputLogf(const char* fmt, ...) {
     if (!g_inputLog) return;
     va_list ap; va_start(ap, fmt); vfprintf(g_inputLog, fmt, ap); va_end(ap);
     fputc('\n', g_inputLog);
-    fflush(g_inputLog);
+    // Pas de fflush ici (une ecriture disque par frappe pendant le jeu) : le journal est vide en pause,
+    // a la fin du morceau et au morceau suivant.
 }
 
 static const int MAX_AUDIO_STEMS = 8;
@@ -4792,6 +4794,7 @@ static std::atomic<int64_t> g_submitted{0};
 static std::atomic<uint64_t> g_audioTicks{0};
 static std::atomic<int64_t> g_seekRequestFrame{-999999999LL};
 static std::atomic<int> g_held{0}, g_calibMs{0};
+static std::atomic<bool> g_ghSkipIntroRequest{false}; // frette orange pendant un long silence (passer l'intro)
 static std::atomic<bool> g_ghStarPowerRequest{false}; // Star Power demande par la guitare USB (Select / tilt)
 
 // ---- Assistant de calibrage de latence : metronome genere par le thread audio + strums horodates ----
@@ -5179,6 +5182,10 @@ static void* audioThread(void*) {
             bool spNow = (gh.buttons & GH_BTN_SELECT) || gh.tilted;
             if (spNow && !s_ghPrevSp && state == STATE_PLAYING) g_ghStarPowerRequest.store(true);
             s_ghPrevSp = spNow;
+            static bool s_ghPrevOrange = false;
+            bool orangeNow = (gh.frets & 0x10) != 0;
+            if (orangeNow && !s_ghPrevOrange && state == STATE_PLAYING) g_ghSkipIntroRequest.store(true);
+            s_ghPrevOrange = orangeNow;
         }
 
         // Track live Whammy bar / Analog Stick deflection (smoothed envelope)
@@ -5200,6 +5207,8 @@ static void* audioThread(void*) {
         if (gh.connected) held |= gh.frets; // frettes guitare -> colonnes 1..5
         g_held.store(held);
 
+        static int s_prevAppState = -1;
+        if (state != s_prevAppState) { prev |= b; s_prevAppState = state; } // appuis tenus ignores au changement d'ecran
         int pressed = b & ~prev;
         int justPressedFrets = held & ~prevHeld;
         prev = b;
@@ -5225,15 +5234,6 @@ static void* audioThread(void*) {
             }
         }
 
-        // Assistant de calibrage : horodatage des strums (meme formule que songTime(), sans calib_ms)
-        if (g_calibAudioActive.load() &&
-            (pressed & (ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN | ORBIS_PAD_BUTTON_CROSS))) {
-            int n = g_calibHitCount.load();
-            if (n < 64) {
-                g_calibHits[n] = (double)(g_calibFrame.load() - 2 * GRAIN) / RATE - HW_AUDIO_LATENCY_SEC;
-                g_calibHitCount.store(n + 1);
-            }
-        }
 
         static int s_stickDebounceY = 0;
         static int s_stickDebounceX = 0;
@@ -5285,7 +5285,18 @@ static void* audioThread(void*) {
         //    n'est plus utilisee pour le strum : c'etait la cause des doubles coups).
         static int s_prevPadOnly = 0;
         bool padStrum = ((padOnlyButtons & ~s_prevPadOnly) & (ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN)) != 0;
+        bool padCross = ((padOnlyButtons & ~s_prevPadOnly) & ORBIS_PAD_BUTTON_CROSS) != 0;
         s_prevPadOnly = padOnlyButtons;
+
+        // Assistant de calibrage : horodatage des strums (meme formule que songTime(), sans calib_ms).
+        // Guitare : coups comptes par le dongle (aucun perdu, frettes ignorees) ; manette : haut / bas / croix.
+        if (g_calibAudioActive.load() && (ghNewStrums > 0 || padStrum || padCross)) {
+            int n = g_calibHitCount.load();
+            if (n < 64) {
+                g_calibHits[n] = (double)(g_calibFrame.load() - 2 * GRAIN) / RATE - HW_AUDIO_LATENCY_SEC;
+                g_calibHitCount.store(n + 1);
+            }
+        }
 
         if (state == STATE_PLAYING) {
             int guitarStrums = std::min(std::max(ghNewStrums, 0), 3);
@@ -5347,6 +5358,7 @@ static bool startSongSession(const SongEntry& se, int diffIdx, double customStar
     // Nouveau journal des entrees pour ce morceau (/data/GH/input_log.txt)
     if (g_inputLog) fclose(g_inputLog);
     g_inputLog = fopen("/data/GH/input_log.txt", "w");
+    if (g_inputLog) setvbuf(g_inputLog, nullptr, _IOFBF, 64 * 1024);
     inputLogf("# %s - %s | difficulte %d | audio %+d ms | video %+d ms | guitare USB %s | tap %s | depart %.1f s",
               se.artist.c_str(), se.title.c_str(), diffIdx, g_calibMs.load(), g_videoMs.load(),
               g_ghConnected.load() ? "oui" : "non", g_tapMode.load() ? "oui" : "non", customStartSec);
@@ -5900,12 +5912,18 @@ int main() {
         int pressed = g_uiPressed.exchange(0);
         g_hdGuitarHints = g_ghConnected.load(); // aides d'ecran en pastilles de frettes si guitare USB
         int state = g_appState.load();
-        if (state != STATE_PLAYING && (g_bridgeNeedsCatalogRefresh.exchange(false) || g_rvNeedsCatalogRefresh.exchange(false))) {
+        if (state != STATE_PLAYING && state != STATE_PAUSED && state != STATE_RESULTS &&
+            (g_bridgeNeedsCatalogRefresh.exchange(false) || g_rvNeedsCatalogRefresh.exchange(false))) {
             refreshBridgeInstalledFlags();
             refreshRhythmverseInstalledFlags();
+            std::string selKey = (selectedSong >= 0 && selectedSong < (int)catalog.size()) ? catalog[selectedSong].statKey() : "";
             catalog = discoverSongs();
+            selectedSong = 0;
+            for (int i = 0; i < (int)catalog.size(); i++)
+                if (catalog[i].statKey() == selKey) { selectedSong = i; break; }
         }
         if (state != STATE_PLAYING && g_mlwNeedsBgRefresh.exchange(false)) {
+            invalidateBgLists(); // nouveau fond telecharge : listes a reconstruire
             ensureMenuBackdropVideoOpen(true);
         }
 
@@ -6011,8 +6029,7 @@ int main() {
             // Collect all available MP4 videos for Viewer
             std::vector<std::string> allAvailableVideos;
             if (g_videoViewerOpen) {
-                collectBuiltInSpaceMp4Files(allAvailableVideos);
-                collectUserInstalledMp4Files(allAvailableVideos);
+                cachedViewerVideos(allAvailableVideos); // liste en cache (plus de lecture disque a chaque image)
                 if (allAvailableVideos.empty()) {
                     g_videoViewerOpen = false;
                 } else {
@@ -6035,6 +6052,7 @@ int main() {
                         size_t slashPos = delPath.find_last_of("/\\");
                         std::string baseFn = (slashPos != std::string::npos) ? delPath.substr(slashPos + 1) : delPath;
                         bool deleted = (unlink(delPath.c_str()) == 0);
+                        invalidateBgLists();
                         if (!baseFn.empty()) {
                             std::string alt1 = "/data/GH_backgrounds/" + baseFn;
                             std::string alt2 = "/data/GH/backgrounds/" + baseFn;
@@ -6120,6 +6138,7 @@ int main() {
                 if (pressed & ORBIS_PAD_BUTTON_CROSS) {
                     g_selectedBgDropdownIdx = g_bgDropdownCursor;
                     std::vector<BgDropdownItem> ddItems;
+                    invalidateBgLists();
                     buildBgDropdownList(ddItems);
                     if (g_selectedBgDropdownIdx > 0 && g_selectedBgDropdownIdx < (int)ddItems.size()) {
                         g_selectedBgUserPath = ddItems[g_selectedBgDropdownIdx].userFilePath;
@@ -6308,7 +6327,8 @@ int main() {
                             int delta = ((pressed & ORBIS_PAD_BUTTON_LEFT) || stickX < 0) ? (totalBgDropdownItems - 1) : 1;
                             g_selectedBgDropdownIdx = (g_selectedBgDropdownIdx + delta) % totalBgDropdownItems;
                             std::vector<BgDropdownItem> ddItems;
-                            buildBgDropdownList(ddItems);
+                            invalidateBgLists();
+                    buildBgDropdownList(ddItems);
                             if (g_selectedBgDropdownIdx > 0 && g_selectedBgDropdownIdx < (int)ddItems.size()) {
                                 g_selectedBgUserPath = ddItems[g_selectedBgDropdownIdx].userFilePath;
                             } else {
@@ -6957,7 +6977,7 @@ int main() {
             }
 
             // Take a thread-safe snapshot of g_bridgeSongs and g_bridgeStatusBanner
-            std::vector<BridgeSongItem> storeSongsSnap;
+            static std::vector<BridgeSongItem> storeSongsSnap; // statique : reutilise ses tampons d'une image a l'autre
             char statusBannerSnap[256];
             pthread_mutex_lock(&g_bridgeMutex);
             storeSongsSnap = g_bridgeSongs;
@@ -7216,7 +7236,7 @@ int main() {
                 catalog = discoverSongs();
             }
 
-            std::vector<RhythmverseSongItem> rvSongsSnap;
+            static std::vector<RhythmverseSongItem> rvSongsSnap;
             char rvStatusBannerSnap[256];
             pthread_mutex_lock(&g_rvMutex);
             rvSongsSnap = g_rvSongs;
@@ -7396,7 +7416,8 @@ int main() {
             int stickX = g_stickXDelta.exchange(0);
 
             pthread_mutex_lock(&g_mlwMutex);
-            std::vector<MlwWallpaperItem> mlwSnapshot = g_mlwItems;
+            static std::vector<MlwWallpaperItem> mlwSnapshot;
+            mlwSnapshot = g_mlwItems;
             int curPage = g_mlwSearchPage;
             int totPages = std::max(1, g_mlwTotalPages);
             pthread_mutex_unlock(&g_mlwMutex);
@@ -7748,6 +7769,22 @@ int main() {
             static bool confirmDeleteSongPrompt = false;
             static bool confirmDeleteBulkPrompt = false;
             static std::set<int> g_checkedSongIndices;
+            static std::map<int, std::string> s_checkedKeys; // index coche -> cle du morceau
+            if (!g_checkedSongIndices.empty()) {
+                std::set<int> fixedIdx;
+                std::map<int, std::string> fixedKeys;
+                for (int idx : g_checkedSongIndices) {
+                    auto k = s_checkedKeys.find(idx);
+                    if (k == s_checkedKeys.end()) continue;
+                    int at = -1;
+                    if (idx >= 0 && idx < (int)catalog.size() && catalog[idx].statKey() == k->second) at = idx;
+                    else for (int i = 0; i < (int)catalog.size(); i++)
+                        if (catalog[i].statKey() == k->second) { at = i; break; }
+                    if (at >= 0) { fixedIdx.insert(at); fixedKeys[at] = k->second; }
+                }
+                g_checkedSongIndices.swap(fixedIdx);
+                s_checkedKeys.swap(fixedKeys);
+            }
             static int  s_lastTracklistState    = -1;
 
             if (s_lastTracklistState != state) {
@@ -7973,8 +8010,9 @@ int main() {
                 if (pressed & ORBIS_PAD_BUTTON_SQUARE) {
                     if (g_checkedSongIndices.count(selectedSong)) {
                         g_checkedSongIndices.erase(selectedSong);
-                    } else {
+                    } else if (selectedSong >= 0 && selectedSong < (int)catalog.size()) {
                         g_checkedSongIndices.insert(selectedSong);
+                        s_checkedKeys[selectedSong] = catalog[selectedSong].statKey();
                     }
                 }
 
@@ -8828,14 +8866,17 @@ int main() {
         if (state == STATE_PLAYING) {
             if (pressed & ORBIS_PAD_BUTTON_OPTIONS) {
                 pauseCursor = 0;
+                if (g_inputLog) fflush(g_inputLog);
                 g_appState.store(STATE_PAUSED);
                 state = STATE_PAUSED;
             } else {
-                // R1 Skip Intro / Long Wait (> 2.5s to next note)
-                if (pressed & ORBIS_PAD_BUTTON_R1) {
+                // R1 Skip Intro / Long Wait (> 2.5s to next note) ; a la guitare : frette orange, seulement
+                // quand l'invite est affichee (plus de 3 s avant la prochaine note)
+                bool guitarSkip = g_ghSkipIntroRequest.exchange(false);
+                if ((pressed & ORBIS_PAD_BUTTON_R1) || guitarSkip) {
                     for (size_t i = g.first; i < chart.notes.size(); i++) {
                         if (!chart.notes[i].hit && !chart.notes[i].missed && chart.notes[i].time > now) {
-                            if (chart.notes[i].time - now > 2.5) {
+                            if (chart.notes[i].time - now > (guitarSkip ? 3.0 : 2.5)) {
                                 double targetSec = std::max(0.0, chart.notes[i].time - 1.8);
                                 g.seekTo(targetSec);
                                 requestSeekSec(targetSec);
@@ -8850,7 +8891,7 @@ int main() {
 
                 // Bot Autoplay: If enabled, automatically strum/tap notes when they cross the hit line!
                 if (g_botAutoplay.load()) {
-                    for (size_t ni = 0; ni < chart.notes.size(); ni++) {
+                    for (size_t ni = g.first; ni < chart.notes.size(); ni++) {
                         const Note& n = chart.notes[ni];
                         if (n.hit || n.missed) continue;
                         double diff = n.time - now;
@@ -8922,6 +8963,7 @@ int main() {
                     // Celebrate on stage with crowd cheering for ~2.6 seconds (156 frames) or skip with X
                     if (songOutroFrames >= 156 || (pressed & ORBIS_PAD_BUTTON_CROSS)) {
                         songOutroFrames = 0;
+                        if (g_inputLog) fflush(g_inputLog);
                         g_appState.store(STATE_RESULTS);
                         flip();
                         continue;

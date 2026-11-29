@@ -9,6 +9,7 @@
 //   - Dedicated background pthread decoder (keeps main render loop & audio locked)
 // ============================================================================
 
+#include <chrono>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -1382,15 +1383,46 @@ static void buildBgDropdownList(std::vector<BgDropdownItem>& outItems) {
     }
 }
 
+// Listes de videos mises en cache : l ecran des reglages les demandait a chaque image, ce qui
+// relisait les dossiers et ouvrait chaque MP4 (chute d images). Reconstruites quand le mode change,
+// apres invalidateBgLists() (suppression, telechargement, actualisation) et au plus tard toutes les 2 s.
+static int g_bgListGen = 0;
+static inline void invalidateBgLists() { g_bgListGen++; }
+
+static bool bgCacheStale(int& gen, int& pool, std::chrono::steady_clock::time_point& at) {
+    auto now = std::chrono::steady_clock::now();
+    if (gen == g_bgListGen && pool == (int)g_bgPoolMode && now - at < std::chrono::seconds(2)) return false;
+    gen = g_bgListGen; pool = (int)g_bgPoolMode; at = now;
+    return true;
+}
+
+static const std::vector<BgDropdownItem>& cachedBgDropdownList() {
+    static std::vector<BgDropdownItem> s_items;
+    static int s_gen = -1, s_pool = -1;
+    static std::chrono::steady_clock::time_point s_at;
+    if (bgCacheStale(s_gen, s_pool, s_at)) buildBgDropdownList(s_items);
+    return s_items;
+}
+
+// Videos de la visionneuse (integrees + installees), meme cache
+static void cachedViewerVideos(std::vector<std::string>& out) {
+    static std::vector<std::string> s_list;
+    static int s_gen = -1, s_pool = -1;
+    static std::chrono::steady_clock::time_point s_at;
+    if (bgCacheStale(s_gen, s_pool, s_at)) {
+        s_list.clear();
+        collectBuiltInSpaceMp4Files(s_list);
+        collectUserInstalledMp4Files(s_list);
+    }
+    out = s_list;
+}
+
 static int getBackgroundDropdownCount() {
-    std::vector<BgDropdownItem> items;
-    buildBgDropdownList(items);
-    return std::max(1, (int)items.size());
+    return std::max(1, (int)cachedBgDropdownList().size());
 }
 
 static std::string getBackgroundDropdownLabel(int idx) {
-    std::vector<BgDropdownItem> items;
-    buildBgDropdownList(items);
+    const std::vector<BgDropdownItem>& items = cachedBgDropdownList();
     if (items.empty()) return "RANDOMIZE (20 REAL 1080P60 SPACE MP4S)";
     int clamped = std::clamp(idx, 0, (int)items.size() - 1);
     return items[clamped].label;

@@ -30,21 +30,33 @@ static const int UI_MARGIN = 120; // marge laterale de toutes les pages
 static void uiRoundRect(uint32_t* fb, int x, int y, int w, int h, int r, uint32_t col, int alpha = 256) {
     if (w <= 0 || h <= 0) return;
     r = std::max(0, std::min(r, std::min(w, h) / 2));
+    const int x0 = std::max(0, x), x1 = std::min(W, x + w);
+    if (x0 >= x1) return;
+    // Bande droite d'une ligne : remplissage simple (le calcul d'anticrenelage ne sert qu'aux coins)
+    auto span = [&](uint32_t* row, int a, int b) {
+        a = std::max(a, x0); b = std::min(b, x1);
+        if (alpha >= 256) for (int px = a; px < b; px++) row[px] = col;
+        else for (int px = a; px < b; px++) row[px] = lerpCol(row[px], col, alpha);
+    };
+    auto corner = [&](uint32_t* row, int a, int b, float cy) {
+        a = std::max(a, x0); b = std::min(b, x1);
+        for (int px = a; px < b; px++) {
+            int lx = px - x;
+            float cx = (lx < r) ? (float)(r - lx) - 0.5f : (float)(lx - (w - r)) + 0.5f;
+            float d = sqrtf(cx * cx + cy * cy) - (float)r;
+            if (d >= 0.5f) continue;
+            int ca = d > -0.5f ? (int)(alpha * (0.5f - d)) : alpha;
+            row[px] = ca >= 256 ? col : lerpCol(row[px], col, ca);
+        }
+    };
     for (int py = std::max(0, y); py < std::min(H, y + h); py++) {
         int ly = py - y;
-        float cy = (ly < r) ? (float)(r - ly) - 0.5f : (ly >= h - r) ? (float)(ly - (h - r)) + 0.5f : 0.0f;
         uint32_t* row = fb + (size_t)py * W;
-        for (int px = std::max(0, x); px < std::min(W, x + w); px++) {
-            int lx = px - x;
-            float cx = (lx < r) ? (float)(r - lx) - 0.5f : (lx >= w - r) ? (float)(lx - (w - r)) + 0.5f : 0.0f;
-            int a = alpha;
-            if (cx > 0.0f && cy > 0.0f) {
-                float d = sqrtf(cx * cx + cy * cy) - (float)r;
-                if (d >= 0.5f) continue;
-                if (d > -0.5f) a = (int)(alpha * (0.5f - d));
-            }
-            row[px] = a >= 256 ? col : lerpCol(row[px], col, a);
-        }
+        if (ly >= r && ly < h - r) { span(row, x, x + w); continue; }
+        float cy = (ly < r) ? (float)(r - ly) - 0.5f : (float)(ly - (h - r)) + 0.5f;
+        corner(row, x, x + r, cy);
+        span(row, x + r, x + w - r);
+        corner(row, x + w - r, x + w, cy);
     }
 }
 
@@ -54,12 +66,13 @@ static void uiDot(uint32_t* fb, int cx, int cy, int r, uint32_t col) {
 
 // Fond de page : video de fond tres assombrie si elle est active, sinon degrade graphite
 static void uiPageBackground(uint32_t* fb) {
+    // Une seule passe plein ecran : la video est teintee directement en graphite (equivalent de
+    // l'ancien assombrissement en 2 passes, environ 82 % de graphite)
     if (g_menuBgVideoEnabled && g_menuVideoModeActive && g_mp4Player.isDecodable) {
-        renderMenuBackdrop(fb, 22);
-        rectAlpha(fb, 0, 0, W, H, UI_BG1, 205);
-    } else {
-        gradRectV(fb, 0, 0, W, H, UI_BG1, UI_BG0);
+        double t = (double)g_audioTicks.load() / (double)RATE;
+        if (g_mp4Player.updateAndBlitMenuBackdrop(t, fb, UI_BG1, UI_BG1, 210)) return;
     }
+    gradRectV(fb, 0, 0, W, H, UI_BG1, UI_BG0);
 }
 
 // ---------------------------------------------------------------- Aides de commandes
@@ -113,7 +126,17 @@ static void uiGuitarStatus(uint32_t* fb, int rightX, int y) {
 
 // Pochette 360x360 (ou carre gris avec les initiales du titre si absente)
 static void uiAlbumArt(uint32_t* fb, int x, int y, const std::string& artPath, const std::string& title) {
-    if (!artPath.empty() && getCachedAlbumArt(artPath)) {
+    // Decodage differe : une pochette n'est chargee qu'une fois la selection stable quelques images,
+    // sinon le defilement rapide decode une image (10 a 50 ms) a chaque morceau survole.
+    static std::string s_pending;
+    static int s_stable = 0;
+    bool ready = (artPath == g_cachedAlbumArtPath);
+    if (!ready && !artPath.empty()) {
+        if (artPath == s_pending) s_stable++;
+        else { s_pending = artPath; s_stable = 0; }
+        ready = (s_stable >= 6);
+    }
+    if (!artPath.empty() && ready && getCachedAlbumArt(artPath)) {
         for (int row = 0; row < ALBUM_BOX_H; row++) {
             int py = y + row;
             if ((unsigned)py >= (unsigned)H) continue;
@@ -314,6 +337,7 @@ static void drawStudioSongList(uint32_t* fb, const std::vector<SongEntry>& catal
                     if (b != prev) { h += headH; prev = b; }
                 }
                 h += rowH;
+                if (h > bottom - top) return h; // inutile d aller plus loin : on compare a la hauteur visible
             }
             return h;
         };
