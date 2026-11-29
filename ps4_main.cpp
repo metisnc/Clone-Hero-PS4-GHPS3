@@ -5896,6 +5896,9 @@ int main() {
     bool showDiffModal = false;
     int selectedChapterIdx = 0;
     int pauseCursor = 0;
+    // Decompte avant la reprise apres la pause (en images, 60 par seconde)
+    const int RESUME_COUNTDOWN_FRAMES = 180;
+    int resumeCountdown = 0;
     int pauseSectionCursor = 0;
     size_t cachedSectionIdx = 0;
     int resultsCursor = 0;
@@ -8980,12 +8983,20 @@ int main() {
                     songOutroFrames = 0;
                 }
             }
-        } else if (state == STATE_PAUSED) {
-            const int numPauseItems = 10;
-            if ((pressed & ORBIS_PAD_BUTTON_OPTIONS) || (pressed & ORBIS_PAD_BUTTON_CIRCLE)) {
+        } else if (state == STATE_PAUSED && resumeCountdown > 0) {
+            // Compte a rebours de reprise : le jeu reste en pause 3 s pour se recaler sur la piste.
+            // OPTIONS le relance tout de suite ; les coups de mediator pendant le decompte sont ignores.
+            g_tail.store(g_head.load());
+            if ((pressed & ORBIS_PAD_BUTTON_OPTIONS) || --resumeCountdown <= 0) {
+                resumeCountdown = 0;
                 g_tail.store(g_head.load());
                 g_appState.store(STATE_PLAYING);
                 state = STATE_PLAYING;
+            }
+        } else if (state == STATE_PAUSED) {
+            const int numPauseItems = 10;
+            if ((pressed & ORBIS_PAD_BUTTON_OPTIONS) || (pressed & ORBIS_PAD_BUTTON_CIRCLE)) {
+                resumeCountdown = RESUME_COUNTDOWN_FRAMES;
             } else {
                 int stickY = g_stickYDelta.exchange(0);
                 int stickX = g_stickXDelta.exchange(0);
@@ -9062,8 +9073,7 @@ int main() {
                 // Action Confirm
                 if (pressed & ORBIS_PAD_BUTTON_CROSS) {
                     if (pauseCursor == 0) {
-                        g_tail.store(g_head.load());
-                        g_appState.store(STATE_PLAYING);
+                        resumeCountdown = RESUME_COUNTDOWN_FRAMES;
                     } else if (pauseCursor == 1) {
                         if (!catalog.empty()) {
                             startSongSession(catalog[selectedSong], selectedDiff, 0.0, chart, g);
@@ -9117,7 +9127,7 @@ int main() {
                 secLabel = chart.sections[cachedSectionIdx].name.c_str();
             }
         }
-        if (state != STATE_PAUSED) {
+        if (state != STATE_PAUSED || resumeCountdown > 0) {
             // Interface Studio : section en cours et message de calibrage
             uiRoundRect(fb, 1468, 1012, 424, 48, 14, UI_BG0, 215);
             uiDot(fb, 1492, 1036, 6, uiAccent());
@@ -9348,7 +9358,7 @@ int main() {
         // ====================================================================
         // 5. REDESIGNED CLONE HERO SCORE, STAR POWER & COMBO ODOMETER BOX HUD & LYRICS
         // ====================================================================
-        if (state != STATE_PAUSED) {
+        if (state != STATE_PAUSED || resumeCountdown > 0) {
             drawCloneHeroScoreBoxHUD(fb, g, chart, now);
             drawStudioGameScore(fb, g); // Interface Studio (ui_studio.h)
             drawGameplayLyrics(fb, chart, now);
@@ -9370,7 +9380,17 @@ int main() {
         // ====================================================================
         // MACOS 26/27 SPATIAL LIQUID GLASS PAUSE STUDIO (STATE_PAUSED)
         // ====================================================================
-        if (state == STATE_PAUSED) {
+        if (state == STATE_PAUSED && resumeCountdown > 0) {
+            // Decompte 3, 2, 1 par-dessus la piste figee
+            int secLeft = (resumeCountdown + 59) / 60;
+            float frac = (float)((resumeCountdown - 1) % 60) / 60.0f;   // 1 -> 0 dans chaque seconde
+            char num[4];
+            snprintf(num, sizeof(num), "%d", secLeft);
+            int d = 150 + (int)(frac * 40.0f);
+            uiRoundRect(fb, W / 2 - d / 2, H / 2 - d / 2 - 60, d, d, d / 2, UI_BG0, 200);
+            uiTextRaw(fb, W / 2, H / 2 - 60 - uiLineHeight(UIF_TITLE) / 2, num, UI_TEXT, UIF_TITLE, UI_ALIGN_CENTER);
+            uiText(fb, W / 2, H / 2 + d / 2 - 30, "Get ready", UI_TEXT2, UIF_BODY_B, UI_ALIGN_CENTER);
+        } else if (state == STATE_PAUSED) {
             // Interface Studio (ui_studio.h) : libelles et valeurs calcules ici, dessin dans drawStudioPause
             const char* itemLabels[10] = {
                 "Resume",

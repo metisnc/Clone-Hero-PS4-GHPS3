@@ -761,6 +761,7 @@ static const TrEntry g_trFr[] = {
     { "%d videos", "%d vidéos" },
     { "Random", "Au hasard" },
     { "Built-in", "Intégrée" },
+    { "Get ready", "Prépare-toi" },
 };
 
 #endif // LANG_FR_H
